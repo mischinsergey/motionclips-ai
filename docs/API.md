@@ -525,3 +525,38 @@ canvas, background, layers с таймингами и анимациями, temp
 
 Результат задания содержит `motion_preset`, `captions`, `caption_lines`, а `reframe.warnings`
 может включать `outside_safe_area`, если текстовый блок попал в интерфейсную зону.
+## Рендер и экспорт
+
+### `POST /clip-candidates/{clip_id}/render` → `202`
+
+Ставит задание `clip.render_export`: финальный вертикальный MP4 1080×1920 с субтитрами.
+Результат задания: `export_id`, `width`, `height`, `duration_ms`, `file_size`,
+`motion_preset`, `captions`, `caption_lines`, `safe_area_ok`.
+
+### `POST /projects/{project_id}/render` → `202`
+
+```json
+{"clip_ids": ["uuid", "uuid"]}
+```
+
+Без тела рендерит все клипы со статусом `accepted`. Если рендерить нечего —
+`400 no_clips_to_render`. Возвращает список `JobOut`.
+
+### `GET /projects/{project_id}/exports` → `200`
+
+Список `ExportAsset`: размер файла, длительность, разрешение, кодек, шаблон и версия,
+`render_settings`, дата создания.
+
+### `POST /exports/{export_id}/download-url` → `200`
+
+```json
+{"url": "/api/v1/exports/<id>/content?token=<signed>", "expires_at": "…"}
+```
+
+### `GET /exports/{export_id}/content?token=…` → `200 | 206 | 416`
+
+Поток MP4 с `Content-Disposition: attachment` и поддержкой `Range`.
+
+### `DELETE /exports/{export_id}` → `204`
+
+Удаляет файл из хранилища и запись.

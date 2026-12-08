@@ -11,7 +11,9 @@ import jwt
 
 from app.core.config import settings
 
-TokenType = Literal["access", "refresh", "email_confirm", "asset_access", "preview_access"]
+TokenType = Literal[
+    "access", "refresh", "email_confirm", "asset_access", "preview_access", "export_access"
+]
 
 ALGORITHM = "HS256"
 

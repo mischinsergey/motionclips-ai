@@ -84,6 +84,11 @@ class Settings(BaseSettings):
     preview_height: int = 960
     preview_crf: int = 28
     preview_max_duration_seconds: int = 300
+    # Финальный экспорт: 1080x1920 по ТЗ §9.1, качество выше превью.
+    export_height: int = 1920
+    export_crf: int = 20
+    export_encoder_preset: str = "medium"
+    export_max_duration_seconds: int = 300
     # Шаг ключевых кадров для плавного панорамирования и частота сэмплирования лиц.
     preview_keyframe_ms: int = 1000
     reframe_face_sample_ms: int = 500

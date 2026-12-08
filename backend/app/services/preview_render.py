@@ -88,9 +88,12 @@ def build_command(
     has_audio: bool,
     binary: str,
     captions_file: str | None = None,
+    height: int | None = None,
+    crf: int | None = None,
+    encoder_preset: str = "veryfast",
 ) -> list[str]:
     crop = plan.crop
-    target_w, target_h = preview_size()
+    target_w, target_h = preview_size(height)
     expression = build_crop_expression(plan.keyframes)
     crop_filter = f"crop={crop.width}:{crop.height}:x='{expression}':y={crop.y}"
     scale_filter = f"scale={target_w}:{target_h}:flags=lanczos,setsar=1"
@@ -116,9 +119,9 @@ def build_command(
         "-c:v",
         "libx264",
         "-preset",
-        "veryfast",
+        encoder_preset,
         "-crf",
-        str(settings.preview_crf),
+        str(crf if crf is not None else settings.preview_crf),
         "-pix_fmt",
         "yuv420p",
         "-movflags",
@@ -182,6 +185,10 @@ def render_preview(
     end_ms: int,
     has_audio: bool = True,
     captions_path: Path | None = None,
+    height: int | None = None,
+    crf: int | None = None,
+    encoder_preset: str = "veryfast",
+    max_duration_ms: int | None = None,
 ) -> Path:
     binary = shutil.which(settings.ffmpeg_binary)
     if binary is None:
@@ -195,7 +202,7 @@ def render_preview(
     if end_ms <= start_ms:
         raise PreviewRenderError("invalid_bounds", "The clip bounds are invalid.")
 
-    duration_limit = settings.preview_max_duration_seconds * 1000
+    duration_limit = max_duration_ms or settings.preview_max_duration_seconds * 1000
     if end_ms - start_ms > duration_limit:
         raise PreviewRenderError(
             "clip_too_long",
@@ -212,6 +219,9 @@ def render_preview(
         has_audio=has_audio,
         binary=binary,
         captions_file=captions_path.name if captions_path else None,
+        height=height,
+        crf=crf,
+        encoder_preset=encoder_preset,
     )
     try:
         completed = subprocess.run(  # noqa: S603 - список аргументов, без shell

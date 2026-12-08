@@ -101,3 +101,38 @@ def resolve_clip_from_token(session: Session, clip_id: str, token: str):
     if project is None or project.workspace_id != payload.get("sub"):
         raise ForbiddenError("This link was issued for another workspace.")
     return clip
+
+
+def create_export_access_url(export_id: str, workspace_id: str, base_path: str) -> tuple[str, str]:
+    from datetime import timedelta
+
+    from app.core.security import utcnow
+
+    ttl = timedelta(seconds=settings.asset_access_ttl_seconds)
+    token = create_token(
+        subject=workspace_id,
+        token_type="export_access",
+        ttl=ttl,
+        extra_claims={"export": export_id},
+    )
+    return (
+        f"{base_path}/{export_id}/content?token={token}",
+        (utcnow() + ttl).isoformat(),
+    )
+
+
+def resolve_export_from_token(session: Session, export_id: str, token: str):
+    from app.db.models.export import ExportAsset
+
+    try:
+        payload = decode_token(token, expected_type="export_access")
+    except jwt.PyJWTError as exc:
+        raise UnauthorizedError("This download link has expired. Reopen the project.") from exc
+    if payload.get("export") != export_id:
+        raise ForbiddenError("This link was issued for another file.")
+    export = session.get(ExportAsset, export_id)
+    if export is None:
+        raise UnauthorizedError("This download link is no longer valid.")
+    if export.workspace_id != payload.get("sub"):
+        raise ForbiddenError("This link was issued for another workspace.")
+    return export

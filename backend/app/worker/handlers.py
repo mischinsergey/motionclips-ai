@@ -41,6 +41,7 @@ from app.db.models.transcript import Transcript
 from app.services.audio import AudioExtractionError, extract_audio
 from app.services.clip_analysis import analyze_transcript
 from app.services.clip_preview import render_clip_preview
+from app.services.exports import render_clip_export
 from app.services.jobs import enqueue
 from app.services.media_rules import check_media, media_warnings
 from app.services.preview_render import PreviewRenderError
@@ -53,6 +54,7 @@ TASK_CLEANUP_UPLOADS = "uploads.cleanup_expired"
 TASK_TRANSCRIBE = "media.transcribe"
 TASK_CLIP_ANALYSIS = "clip.analyze"
 TASK_PREVIEW_RENDER = "clip.preview_render"
+TASK_RENDER_EXPORT = "clip.render_export"
 
 
 @dataclass(slots=True)
@@ -374,4 +376,30 @@ def render_clip_preview_task(ctx: JobContext) -> dict[str, Any]:
         clip.preview_error = exc.message[:500]
         ctx.session.commit()
         # Повторять бессмысленно: причина либо в файле, либо в настройках клипа.
+        raise JobError(exc.code, exc.message, exc.internal, retryable=False) from exc
+
+
+@task(TASK_RENDER_EXPORT)
+def render_export_task(ctx: JobContext) -> dict[str, Any]:
+    """Финальный рендер клипа 1080×1920 (ТЗ §9.1)."""
+    clip_id = ctx.payload.get("clip_id")
+    if not clip_id:
+        raise JobError("invalid_payload", "This job is missing the clip.", retryable=False)
+
+    clip = ctx.session.get(ClipCandidate, clip_id)
+    if clip is None:
+        raise JobError("clip_not_found", "This clip no longer exists.", retryable=False)
+    project = ctx.session.get(Project, clip.project_id)
+    if project is None or project.workspace_id != ctx.job.workspace_id:
+        raise JobError("clip_not_found", "This clip no longer exists.", retryable=False)
+
+    try:
+        return render_clip_export(
+            ctx.session,
+            clip=clip,
+            storage=ctx.storage,
+            job_id=ctx.job.id,
+            progress=ctx.report,
+        )
+    except PreviewRenderError as exc:
         raise JobError(exc.code, exc.message, exc.internal, retryable=False) from exc

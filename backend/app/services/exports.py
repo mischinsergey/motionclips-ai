@@ -1,0 +1,218 @@
+"""Финальный экспорт клипа: 1080×1920, субтитры, метаданные (ТЗ §9.1, §9.3)."""
+
+from __future__ import annotations
+
+import contextlib
+import shutil
+import tempfile
+from pathlib import Path
+from typing import Any
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.adapters.storage.base import Storage, StorageError
+from app.core.config import settings
+from app.core.security import utcnow
+from app.db.models.clip import CLIP_ACCEPTED, ClipCandidate
+from app.db.models.export import EXPORT_READY, ExportAsset
+from app.db.models.project import Project
+from app.services.clip_preview import (
+    _clip_caption_words,
+    _materialize,
+    _resolve_preset,
+    _source_for_project,
+)
+from app.services.motion.captions import build_ass, caption_line_count
+from app.services.motion.composition import build_clip_composition, check_safe_area
+from app.services.preview_render import (
+    PreviewRenderError,
+    preview_size,
+    read_frame_size,
+    render_preview,
+)
+from app.services.reframe import plan_reframe
+
+
+def export_storage_key(workspace_id: str, project_id: str, clip_id: str) -> str:
+    return f"{workspace_id}/exports/{project_id}/{clip_id}-{int(utcnow().timestamp())}.mp4"
+
+
+def render_clip_export(
+    session: Session,
+    *,
+    clip: ClipCandidate,
+    storage: Storage,
+    job_id: str | None = None,
+    progress=None,
+) -> dict[str, Any]:
+    """Рендерит полноразмерный вертикальный MP4 и создаёт запись экспорта."""
+    report = progress or (lambda *_args, **_kwargs: None)
+    project = session.get(Project, clip.project_id)
+    if project is None:
+        raise PreviewRenderError("project_not_found", "This project no longer exists.")
+
+    source_asset = _source_for_project(session, project.id)
+    if source_asset is None:
+        raise PreviewRenderError(
+            "no_source_asset", "Upload a video for this project before exporting."
+        )
+
+    report(10, "Preparing the source")
+    source_path, source_temp = _materialize(storage, source_asset.storage_key)
+    work_dir = Path(tempfile.mkdtemp(prefix="motionclips-export-"))
+    try:
+        actual = read_frame_size(source_path)
+        frame_width = actual[0] if actual else (source_asset.width or 0)
+        frame_height = actual[1] if actual else (source_asset.height or 0)
+        if frame_width < 2 or frame_height < 2:
+            raise PreviewRenderError("unknown_frame_size", "We could not read the frame size.")
+
+        plan = plan_reframe(
+            source=source_path,
+            source_width=frame_width,
+            source_height=frame_height,
+            start_ms=clip.start_ms,
+            end_ms=clip.end_ms,
+            mode=clip.crop_mode,
+            offset=clip.crop_offset,
+        )
+        preset = _resolve_preset(session, clip, project)
+        target_w, target_h = preview_size(settings.export_height)
+
+        captions_file: Path | None = None
+        lines = 0
+        if clip.captions_enabled:
+            words = _clip_caption_words(session, clip)
+            if words:
+                captions_file = work_dir / "captions.ass"
+                captions_file.write_text(
+                    build_ass(words=words, preset=preset, width=target_w, height=target_h),
+                    encoding="utf-8",
+                )
+                lines = caption_line_count(words, preset=preset)
+
+        safe_ok, text_box = check_safe_area(
+            preset=preset, width=target_w, height=target_h, lines=max(1, lines)
+        )
+        composition = build_clip_composition(
+            preset=preset,
+            width=target_w,
+            height=target_h,
+            fps=int(round(source_asset.fps or 30)),
+            duration_ms=clip.end_ms - clip.start_ms,
+            caption_line_count=lines,
+            brand_kit_id=project.brand_kit_id,
+        )
+
+        report(35, "Rendering the export")
+        destination = work_dir / "export.mp4"
+        render_preview(
+            source_path,
+            destination,
+            plan=plan,
+            start_ms=clip.start_ms,
+            end_ms=clip.end_ms,
+            has_audio=bool(source_asset.audio_streams),
+            captions_path=captions_file,
+            height=settings.export_height,
+            crf=settings.export_crf,
+            encoder_preset=settings.export_encoder_preset,
+            max_duration_ms=settings.export_max_duration_seconds * 1000,
+        )
+
+        report(85, "Checking the result")
+        rendered = read_frame_size(destination)
+        if rendered != (target_w, target_h):
+            raise PreviewRenderError(
+                "export_wrong_size",
+                "The exported video has an unexpected size.",
+                internal=str(rendered),
+            )
+
+        key = export_storage_key(project.workspace_id, project.id, clip.id)
+        report(92, "Saving the export")
+        storage.put_file(destination, key)
+
+        export = ExportAsset(
+            project_id=project.id,
+            clip_id=clip.id,
+            job_id=job_id,
+            workspace_id=project.workspace_id,
+            storage_key=key,
+            file_size=destination.stat().st_size,
+            duration_ms=clip.end_ms - clip.start_ms,
+            width=target_w,
+            height=target_h,
+            codec="h264",
+            status=EXPORT_READY,
+            title=clip.title,
+            template_id=composition.template_id,
+            template_version=composition.template_version,
+            motion_preset=preset.id,
+            render_settings={
+                "crf": settings.export_crf,
+                "preset": settings.export_encoder_preset,
+                "fps": int(round(source_asset.fps or 30)),
+                "audio": bool(source_asset.audio_streams),
+                "captions": bool(captions_file),
+                "crop_mode": clip.crop_mode,
+            },
+            composition_json=composition.model_dump(),
+            ai_disclosure_required=False,
+            commercial_disclosure_required=False,
+        )
+        session.add(export)
+        session.commit()
+        session.refresh(export)
+
+        return {
+            "export_id": export.id,
+            "clip_id": clip.id,
+            "width": export.width,
+            "height": export.height,
+            "duration_ms": export.duration_ms,
+            "file_size": export.file_size,
+            "motion_preset": preset.id,
+            "captions": bool(captions_file),
+            "caption_lines": lines,
+            "safe_area_ok": safe_ok,
+            "text_box": text_box,
+        }
+    finally:
+        shutil.rmtree(work_dir, ignore_errors=True)
+        if source_temp is not None:
+            shutil.rmtree(source_temp, ignore_errors=True)
+
+
+def list_exports(session: Session, project_id: str) -> list[ExportAsset]:
+    return list(
+        session.scalars(
+            select(ExportAsset)
+            .where(ExportAsset.project_id == project_id)
+            .order_by(ExportAsset.created_at.desc())
+        )
+    )
+
+
+def get_export(session: Session, export_id: str) -> ExportAsset | None:
+    return session.get(ExportAsset, export_id)
+
+
+def accepted_clips(session: Session, project_id: str) -> list[ClipCandidate]:
+    return list(
+        session.scalars(
+            select(ClipCandidate).where(
+                ClipCandidate.project_id == project_id,
+                ClipCandidate.status == CLIP_ACCEPTED,
+            )
+        )
+    )
+
+
+def delete_export(session: Session, export: ExportAsset, storage: Storage) -> None:
+    # Файл могли удалить раньше — это не повод не удалять запись.
+    with contextlib.suppress(StorageError):
+        storage.delete(export.storage_key)
+    session.delete(export)
+    session.commit()
