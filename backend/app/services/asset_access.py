@@ -60,3 +60,44 @@ def issue_for_user(
 ) -> tuple[str, str]:
     require_workspace(session, user, asset.workspace_id)
     return create_asset_access_url(asset, base_path)
+
+
+def create_preview_access_url(clip_id: str, workspace_id: str, base_path: str) -> tuple[str, str]:
+    """Ссылка на превью клипа: тоже короткоживущая и привязанная к объекту."""
+    from datetime import timedelta
+
+    from app.core.security import utcnow
+
+    ttl = timedelta(seconds=settings.asset_access_ttl_seconds)
+    token = create_token(
+        subject=workspace_id,
+        token_type="preview_access",
+        ttl=ttl,
+        extra_claims={"clip": clip_id},
+    )
+    expires_at = (utcnow() + ttl).isoformat()
+    return f"{base_path}/{clip_id}/preview?token={token}", expires_at
+
+
+def resolve_clip_from_token(session: Session, clip_id: str, token: str):
+    """Проверяет ссылку на превью и возвращает клип."""
+    from app.db.models.clip import ClipCandidate
+
+    try:
+        payload = decode_token(token, expected_type="preview_access")
+    except jwt.PyJWTError as exc:
+        raise UnauthorizedError("This preview link has expired. Reopen the project.") from exc
+
+    if payload.get("clip") != clip_id:
+        raise ForbiddenError("This link was issued for another clip.")
+
+    clip = session.get(ClipCandidate, clip_id)
+    if clip is None:
+        raise UnauthorizedError("This preview link is no longer valid.")
+
+    from app.db.models.project import Project
+
+    project = session.get(Project, clip.project_id)
+    if project is None or project.workspace_id != payload.get("sub"):
+        raise ForbiddenError("This link was issued for another workspace.")
+    return clip

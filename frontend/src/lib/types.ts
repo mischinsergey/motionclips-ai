@@ -162,6 +162,14 @@ export interface ClipCandidate {
   prompt_version: string | null;
   llm_provider: string | null;
   llm_model: string | null;
+  crop_mode: "center" | "manual" | "face_follow";
+  crop_offset: number;
+  preview_status: "none" | "rendering" | "ready" | "failed";
+  preview_width: number | null;
+  preview_height: number | null;
+  preview_error: string | null;
+  preview_rendered_at: string | null;
+  reframe: Record<string, unknown>;
   created_at: string;
 }
 export interface BrandKit {

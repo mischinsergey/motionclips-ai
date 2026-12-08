@@ -455,6 +455,50 @@ data: {}
 | диапазон вне файла | `416`, `Content-Range: bytes */<size>` |
 | чужой/истёкший токен | `401` или `403` |
 
+## Auto Reframe и превью клипа
+
+### `POST /clip-candidates/{clip_id}/preview` → `202`
+
+Ставит рендер вертикального превью. Тело необязательно:
+
+```json
+{"crop_mode": "center", "crop_offset": 0.5}
+```
+
+`crop_mode` ∈ `center | manual | face_follow`. `crop_offset` (0…1) задаёт горизонтальное
+положение окна для `manual`. Возвращает `JobOut` с `task_type = "clip.preview_render"`.
+
+Результат задания:
+
+```json
+{
+  "clip_id": "uuid",
+  "width": 540,
+  "height": 960,
+  "duration_ms": 2000,
+  "mode": "face_follow",
+  "face_hits": 0,
+  "face_samples": 0,
+  "warnings": ["no_face_detected"]
+}
+```
+
+`ClipOut` после рендера содержит `preview_status` (`none | rendering | ready | failed`),
+`preview_width`/`preview_height`, `preview_error` и `reframe` с параметрами окна
+(`mode`, `source`, `crop`, `keyframes`, `face_hits`, `warnings`).
+
+### `POST /clip-candidates/{clip_id}/preview-url` → `200`
+
+```json
+{"url": "/api/v1/clip-candidates/<id>/preview?token=<signed>", "expires_at": "…"}
+```
+
+Пока превью не готово — `409 preview_not_ready`.
+
+### `GET /clip-candidates/{clip_id}/preview?token=…` → `200 | 206 | 416`
+
+Поток MP4 с поддержкой `Range` (те же правила, что и для исходника).
+
 ## Изоляция арендаторов
 
 Все ресурсы проверяются на членство в рабочем пространстве. Чужой проект, Brand Kit или

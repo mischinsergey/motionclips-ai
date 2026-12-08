@@ -99,6 +99,14 @@ class LocalStorage:
             raise StorageError("not_found", "Object not found in storage.")
         return path.stat().st_size
 
+    def put_file(self, source: Path, key: str) -> int:
+        target = self._resolve(key)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        temporary = target.with_suffix(target.suffix + ".uploading")
+        shutil.copyfile(source, temporary)
+        temporary.replace(target)
+        return target.stat().st_size
+
     def delete(self, key: str) -> None:
         self._resolve(key).unlink(missing_ok=True)
 

@@ -80,6 +80,15 @@ class Settings(BaseSettings):
     job_poll_seconds: float = 0.5
     job_lock_timeout_minutes: int = 30
 
+    # --- Рендер (Stage 8) ---
+    preview_height: int = 960
+    preview_crf: int = 28
+    preview_max_duration_seconds: int = 300
+    # Шаг ключевых кадров для плавного панорамирования и частота сэмплирования лиц.
+    preview_keyframe_ms: int = 1000
+    reframe_face_sample_ms: int = 500
+    reframe_smoothing_window: int = 5
+
     # --- Провайдеры AI (ADR-004) ---
     llm_provider: str = "mock"
     llm_model: str = "gpt-4o-mini"

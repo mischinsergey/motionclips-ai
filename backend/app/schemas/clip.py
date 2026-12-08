@@ -36,7 +36,29 @@ class ClipOut(APIModel):
     prompt_version: str | None
     llm_provider: str | None
     llm_model: str | None
+    crop_mode: str
+    crop_offset: float
+    preview_status: str
+    preview_width: int | None
+    preview_height: int | None
+    preview_error: str | None
+    preview_rendered_at: datetime | None
+    reframe: dict[str, Any]
     created_at: datetime
+
+
+class PreviewRequest(APIModel):
+    """Параметры рендера превью: режим кадрирования и ручное положение окна."""
+
+    crop_mode: Annotated[str, StringConstraints(pattern="^(center|manual|face_follow)$")] | None = (
+        None
+    )
+    crop_offset: float | None = Field(default=None, ge=0.0, le=1.0)
+
+
+class PreviewUrlOut(APIModel):
+    url: str
+    expires_at: str
 
 
 class ClipCreate(APIModel):

@@ -3,6 +3,7 @@
 import { Check, Eye, RotateCcw, Save, Trash2, X } from "lucide-react";
 import { useState } from "react";
 
+import { ClipPreviewPanel } from "@/components/clip-preview-panel";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";

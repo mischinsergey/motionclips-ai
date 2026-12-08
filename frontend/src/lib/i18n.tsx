@@ -132,6 +132,17 @@ const en: Dictionary = {
   "media.project": "Project",
   "media.unattached": "Not linked",
   "media.status": "Status",
+  "preview.render": "Render preview",
+  "preview.rendering": "Rendering…",
+  "preview.show": "Show preview",
+  "preview.hide": "Hide preview",
+  "preview.mode": "Crop",
+  "preview.mode.center": "Center",
+  "preview.mode.manual": "Manual",
+  "preview.mode.face": "Face follow",
+  "preview.offset": "Horizontal position",
+  "preview.failed": "Preview failed",
+  "preview.vertical": "Vertical 9:16 preview",
 };
 
 const ru: Dictionary = {
@@ -258,6 +269,17 @@ const ru: Dictionary = {
   "media.project": "Проект",
   "media.unattached": "Без проекта",
   "media.status": "Статус",
+  "preview.render": "Отрендерить превью",
+  "preview.rendering": "Рендер…",
+  "preview.show": "Показать превью",
+  "preview.hide": "Скрыть превью",
+  "preview.mode": "Кадрирование",
+  "preview.mode.center": "По центру",
+  "preview.mode.manual": "Вручную",
+  "preview.mode.face": "По лицу",
+  "preview.offset": "Положение по горизонтали",
+  "preview.failed": "Превью не удалось",
+  "preview.vertical": "Вертикальное превью 9:16",
 };
 
 const DICTIONARIES: Record<Locale, Dictionary> = { en, ru };

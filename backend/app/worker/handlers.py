@@ -26,6 +26,7 @@ from app.adapters.queue.base import JobError, Queue
 from app.adapters.storage.base import Storage, StorageError
 from app.adapters.stt import SttError, get_stt_provider
 from app.core.security import utcnow
+from app.db.models.clip import ClipCandidate
 from app.db.models.job import Job
 from app.db.models.media import (
     ASSET_READY,
@@ -39,8 +40,10 @@ from app.db.models.project import Project
 from app.db.models.transcript import Transcript
 from app.services.audio import AudioExtractionError, extract_audio
 from app.services.clip_analysis import analyze_transcript
+from app.services.clip_preview import render_clip_preview
 from app.services.jobs import enqueue
 from app.services.media_rules import check_media, media_warnings
+from app.services.preview_render import PreviewRenderError
 from app.services.transcripts import save_transcript
 
 logger = logging.getLogger(__name__)
@@ -49,6 +52,7 @@ TASK_PROBE_ASSET = "media.probe_asset"
 TASK_CLEANUP_UPLOADS = "uploads.cleanup_expired"
 TASK_TRANSCRIBE = "media.transcribe"
 TASK_CLIP_ANALYSIS = "clip.analyze"
+TASK_PREVIEW_RENDER = "clip.preview_render"
 
 
 @dataclass(slots=True)
@@ -339,3 +343,36 @@ def analyze_clips(ctx: JobContext) -> dict[str, Any]:
         "llm_model": outcome.llm_model,
         "prompt_version": outcome.prompt_version,
     }
+
+
+@task(TASK_PREVIEW_RENDER)
+def render_clip_preview_task(ctx: JobContext) -> dict[str, Any]:
+    """Рендерит вертикальное превью клипа (ТЗ §5.9, §9.1)."""
+    clip_id = ctx.payload.get("clip_id")
+    if not clip_id:
+        raise JobError(
+            "invalid_payload", "This job is missing the clip to render.", retryable=False
+        )
+
+    clip = ctx.session.get(ClipCandidate, clip_id)
+    if clip is None:
+        raise JobError("clip_not_found", "This clip no longer exists.", retryable=False)
+
+    project = ctx.session.get(Project, clip.project_id)
+    if project is None or project.workspace_id != ctx.job.workspace_id:
+        raise JobError("clip_not_found", "This clip no longer exists.", retryable=False)
+
+    try:
+        return render_clip_preview(
+            ctx.session,
+            clip=clip,
+            storage=ctx.storage,
+            probe=ctx.probe,
+            progress=ctx.report,
+        )
+    except PreviewRenderError as exc:
+        clip.preview_status = "failed"
+        clip.preview_error = exc.message[:500]
+        ctx.session.commit()
+        # Повторять бессмысленно: причина либо в файле, либо в настройках клипа.
+        raise JobError(exc.code, exc.message, exc.internal, retryable=False) from exc

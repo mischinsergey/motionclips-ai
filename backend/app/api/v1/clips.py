@@ -2,18 +2,31 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Query, Response, status
+from fastapi import APIRouter, Query, Request, Response, status
+from fastapi.responses import StreamingResponse
 
-from app.api.deps import CurrentUser, SessionDep
-from app.core.errors import AppError
+from app.adapters.storage.base import StorageError
+from app.api.deps import CurrentUser, SessionDep, StorageDep
+from app.core.config import settings
+from app.core.errors import AppError, NotFoundError
 from app.db.models.clip import ClipCandidate
-from app.schemas.clip import ClipCreate, ClipOut, ClipsAnalyzeRequest, ClipUpdate
+from app.db.models.project import Project
+from app.schemas.clip import (
+    ClipCreate,
+    ClipOut,
+    ClipsAnalyzeRequest,
+    ClipUpdate,
+    PreviewRequest,
+    PreviewUrlOut,
+)
 from app.schemas.job import JobOut, job_to_out
+from app.services import asset_access as asset_access_service
+from app.services import asset_stream
 from app.services import clips as clips_service
 from app.services import jobs as jobs_service
 from app.services.clips import get_project_for_user
 from app.services.transcripts import latest_transcript
-from app.worker.handlers import TASK_CLIP_ANALYSIS
+from app.worker.handlers import TASK_CLIP_ANALYSIS, TASK_PREVIEW_RENDER
 
 router = APIRouter(tags=["clips"])
 
@@ -42,6 +55,14 @@ def _to_out(clip: ClipCandidate) -> ClipOut:
         prompt_version=clip.prompt_version,
         llm_provider=clip.llm_provider,
         llm_model=clip.llm_model,
+        crop_mode=clip.crop_mode,
+        crop_offset=clip.crop_offset,
+        preview_status=clip.preview_status,
+        preview_width=clip.preview_width,
+        preview_height=clip.preview_height,
+        preview_error=clip.preview_error,
+        preview_rendered_at=clip.preview_rendered_at,
+        reframe=clip.reframe_json or {},
         created_at=clip.created_at,
     )
 
@@ -139,3 +160,119 @@ def update_clip(
 def delete_clip(clip_id: str, user: CurrentUser, session: SessionDep) -> Response:
     clips_service.delete_clip(session, user, clip_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+# --- Auto Reframe и превью (Stage 8) ---------------------------------------
+
+
+def _project_for_clip(session, clip: ClipCandidate) -> Project:
+    project = session.get(Project, clip.project_id)
+    if project is None:
+        raise NotFoundError("project")
+    return project
+
+
+@router.post(
+    "/clip-candidates/{clip_id}/preview",
+    response_model=JobOut,
+    status_code=status.HTTP_202_ACCEPTED,
+    summary="Отрендерить вертикальное превью клипа",
+)
+def request_preview(
+    clip_id: str,
+    user: CurrentUser,
+    session: SessionDep,
+    payload: PreviewRequest | None = None,
+) -> JobOut:
+    clip = clips_service.get_clip(session, user, clip_id)
+    project = _project_for_clip(session, clip)
+
+    body = payload or PreviewRequest()
+    if body.crop_mode is not None:
+        clip.crop_mode = body.crop_mode
+    if body.crop_offset is not None:
+        clip.crop_offset = body.crop_offset
+    clip.preview_status = "rendering"
+    clip.preview_error = None
+    session.commit()
+
+    job = jobs_service.enqueue(
+        session,
+        workspace_id=project.workspace_id,
+        project_id=project.id,
+        task_type=TASK_PREVIEW_RENDER,
+        payload={"clip_id": clip.id},
+    )
+    return job_to_out(job)
+
+
+@router.post(
+    "/clip-candidates/{clip_id}/preview-url",
+    response_model=PreviewUrlOut,
+    summary="Ссылка на готовое превью",
+)
+def preview_url(clip_id: str, user: CurrentUser, session: SessionDep) -> PreviewUrlOut:
+    clip = clips_service.get_clip(session, user, clip_id)
+    project = _project_for_clip(session, clip)
+    if clip.preview_status != "ready" or not clip.preview_storage_key:
+        raise AppError(
+            code="preview_not_ready",
+            message="The preview is not ready yet. Render it first.",
+            status_code=status.HTTP_409_CONFLICT,
+        )
+    url, expires_at = asset_access_service.create_preview_access_url(
+        clip.id, project.workspace_id, f"{settings.api_v1_prefix}/clip-candidates"
+    )
+    return PreviewUrlOut(url=url, expires_at=expires_at)
+
+
+@router.get(
+    "/clip-candidates/{clip_id}/preview",
+    summary="Поток превью (поддерживает Range)",
+    response_class=StreamingResponse,
+)
+def stream_preview(
+    clip_id: str,
+    token: str,
+    request: Request,
+    session: SessionDep,
+    storage: StorageDep,
+) -> Response:
+    clip = asset_access_service.resolve_clip_from_token(session, clip_id, token)
+    if not clip.preview_storage_key:
+        raise NotFoundError("preview")
+
+    try:
+        path = storage.local_path(clip.preview_storage_key)
+        size = path.stat().st_size
+    except StorageError as exc:
+        raise NotFoundError("preview") from exc
+
+    try:
+        parsed = asset_stream.parse_range(request.headers.get("range"), size)
+    except asset_stream.InvalidRange:
+        return Response(
+            status_code=416,
+            headers={"Content-Range": f"bytes */{size}", "Accept-Ranges": "bytes"},
+        )
+
+    if parsed is None:
+        return StreamingResponse(
+            asset_stream.iter_file_range(path, 0, size - 1),
+            media_type="video/mp4",
+            headers={
+                **asset_stream.content_headers(size, "video/mp4"),
+                "Content-Length": str(size),
+            },
+        )
+
+    start, end = parsed
+    return StreamingResponse(
+        asset_stream.iter_file_range(path, start, end),
+        status_code=206,
+        media_type="video/mp4",
+        headers={
+            **asset_stream.content_headers(size, "video/mp4"),
+            **asset_stream.range_headers(start, end, size),
+        },
+    )

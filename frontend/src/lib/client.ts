@@ -114,6 +114,12 @@ export const api = {
     update: (clipId: string, payload: Record<string, unknown>) =>
       request<ClipCandidate>(`/clip-candidates/${clipId}`, { method: "PATCH", body: payload }),
     remove: (clipId: string) => request<void>(`/clip-candidates/${clipId}`, { method: "DELETE" }),
+    renderPreview: (clipId: string, payload: { crop_mode?: string; crop_offset?: number }) =>
+      request<Job>(`/clip-candidates/${clipId}/preview`, { method: "POST", body: payload }),
+    previewUrl: (clipId: string) =>
+      request<{ url: string; expires_at: string }>(`/clip-candidates/${clipId}/preview-url`, {
+        method: "POST",
+      }),
   },
 };
 

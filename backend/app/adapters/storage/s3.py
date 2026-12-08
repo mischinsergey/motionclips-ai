@@ -109,6 +109,11 @@ class S3Storage:
         head = client.head_object(Bucket=self.bucket, Key=key)
         return int(head.get("ContentLength", 0))
 
+    def put_file(self, source: Path, key: str) -> int:
+        client = self._get_client()
+        client.upload_file(str(source), self.bucket, key)
+        return source.stat().st_size
+
     def delete(self, key: str) -> None:
         self._get_client().delete_object(Bucket=self.bucket, Key=key)
 
