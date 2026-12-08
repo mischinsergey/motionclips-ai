@@ -1,0 +1,288 @@
+"use client";
+
+import { ArrowLeft, Loader2, Wand2 } from "lucide-react";
+import Link from "next/link";
+import { useParams } from "next/navigation";
+import { useCallback, useEffect, useRef, useState } from "react";
+
+import { AppShell } from "@/components/app-shell";
+import { CandidatesList } from "@/components/candidates-list";
+import { JobProgress, type JobState } from "@/components/job-progress";
+import { TranscriptPanel } from "@/components/transcript-panel";
+import { UploadPanel } from "@/components/upload-panel";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Textarea } from "@/components/ui/input";
+import { useAuth } from "@/lib/auth";
+import { api, ApiError } from "@/lib/client";
+import { useI18n } from "@/lib/i18n";
+import { streamJobProgress } from "@/lib/sse";
+import type { Asset, ClipCandidate, Job, Project, Segment, Transcript } from "@/lib/types";
+
+export default function ProjectPage() {
+  const params = useParams<{ id: string }>();
+  const projectId = params.id;
+  const { t } = useI18n();
+  const { workspace, token } = useAuth();
+
+  const [project, setProject] = useState<Project | null>(null);
+  const [asset, setAsset] = useState<Asset | null>(null);
+  const [transcript, setTranscript] = useState<Transcript | null>(null);
+  const [clips, setClips] = useState<ClipCandidate[]>([]);
+  const [job, setJob] = useState<JobState | null>(null);
+  const [instructions, setInstructions] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+  const streaming = useRef(false);
+
+  const reloadClips = useCallback(async () => {
+    setClips(await api.clips.list(projectId));
+  }, [projectId]);
+
+  const reloadTranscript = useCallback(async () => {
+    try {
+      setTranscript(await api.repurpose.transcript(projectId));
+    } catch (caught) {
+      if (caught instanceof ApiError && caught.status === 404) setTranscript(null);
+      else throw caught;
+    }
+  }, [projectId]);
+
+  const reloadAll = useCallback(async () => {
+    await Promise.all([reloadTranscript(), reloadClips()]);
+  }, [reloadClips, reloadTranscript]);
+
+  const trackJob = useCallback(
+    async (jobId: string, taskType: string) => {
+      if (!token || streaming.current) return;
+      streaming.current = true;
+      setJob({ id: jobId, taskType, status: "queued", progress: 0, message: null, errorMessage: null });
+
+      try {
+        await streamJobProgress(jobId, {
+          token,
+          onProgress: (progress) =>
+            setJob((previous) => ({
+              id: jobId,
+              taskType: previous?.taskType ?? taskType,
+              status: progress.status,
+              progress: progress.progress,
+              message: progress.message,
+              errorMessage: progress.error_message,
+            })),
+        });
+
+        const detail: Job = await api.jobs.get(jobId);
+        setJob({
+          id: detail.id,
+          taskType: detail.task_type,
+          status: detail.status,
+          progress: detail.progress,
+          message: detail.progress_message,
+          errorMessage: detail.user_safe_error_message,
+        });
+
+        const chained = detail.result?.clip_job_id;
+        if (typeof chained === "string") {
+          // Транскрипция поставила поиск клипов: показываем и его прогресс.
+          await reloadTranscript();
+          streaming.current = false;
+          await trackJob(chained, "clip.analyze");
+          return;
+        }
+        await reloadAll();
+      } catch (caught) {
+        setError(caught instanceof Error ? caught.message : t("error.generic"));
+      } finally {
+        streaming.current = false;
+      }
+    },
+    [token, reloadAll, reloadTranscript, t],
+  );
+
+  useEffect(() => {
+    if (!workspace) return;
+    let cancelled = false;
+
+    async function load() {
+      try {
+        const [loadedProject, assets, loadedClips, jobs] = await Promise.all([
+          api.projects.get(projectId),
+          api.assets.listForProject(workspace!.id, projectId),
+          api.clips.list(projectId),
+          api.jobs.listForProject(workspace!.id, projectId),
+        ]);
+        if (cancelled) return;
+        setProject(loadedProject);
+        setAsset(assets[0] ?? null);
+        setClips(loadedClips);
+        await reloadTranscript();
+
+        const active = jobs.find(
+          (item) => item.status === "queued" || item.status === "running",
+        );
+        if (active) void trackJob(active.id, active.task_type);
+      } catch (caught) {
+        if (!cancelled) {
+          setError(caught instanceof Error ? caught.message : t("error.generic"));
+        }
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    }
+
+    void load();
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [workspace, projectId]);
+
+  async function startAnalysis() {
+    if (!asset) return;
+    setError(null);
+    try {
+      const started = await api.repurpose.analyze(projectId, {
+        asset_id: asset.id,
+        language: null,
+      });
+      await trackJob(started.id, started.task_type);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : t("error.generic"));
+    }
+  }
+
+  async function reanalyzeClips() {
+    setError(null);
+    try {
+      const started = await api.clips.analyze(projectId, {
+        instructions: instructions.trim() || null,
+        max_candidates: 8,
+      });
+      await trackJob(started.id, started.task_type);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : t("error.generic"));
+    }
+  }
+
+  const busy = job?.status === "queued" || job?.status === "running";
+
+  return (
+    <AppShell>
+      <div className="mb-6">
+        <Link
+          href="/dashboard"
+          className="inline-flex items-center gap-1.5 text-xs text-muted hover:text-ink"
+        >
+          <ArrowLeft size={14} />
+          {t("nav.projects")}
+        </Link>
+        <div className="mt-3 flex flex-wrap items-center gap-3">
+          <h1 className="text-2xl font-semibold tracking-tight">
+            {loading ? t("common.loading") : project?.title}
+          </h1>
+          {project && <Badge tone="outline">{project.status}</Badge>}
+        </div>
+      </div>
+
+      {error && (
+        <div className="mb-6 rounded-lg border border-danger/30 bg-danger/10 px-4 py-3 text-sm text-danger">
+          {error}
+        </div>
+      )}
+
+      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)]">
+        <div className="space-y-6">
+          <UploadPanel
+            workspaceId={workspace?.id ?? ""}
+            projectId={projectId}
+            asset={asset}
+            onUploaded={(uploaded) => {
+              setAsset(uploaded);
+              setError(null);
+            }}
+          />
+
+          <Card>
+            <CardHeader>
+              <div>
+                <CardTitle>{t("project.analyze")}</CardTitle>
+                <CardDescription>{t("project.analyze.hint")}</CardDescription>
+              </div>
+              <Wand2 size={18} className="text-muted" />
+            </CardHeader>
+            <Button
+              className="w-full"
+              disabled={!asset || asset.status !== "ready" || busy}
+              onClick={() => void startAnalysis()}
+            >
+              {busy ? (
+                <>
+                  <Loader2 size={15} className="animate-spin" />
+                  {t("project.analyzing")}
+                </>
+              ) : (
+                <>
+                  <Wand2 size={15} />
+                  {t("project.analyze")}
+                </>
+              )}
+            </Button>
+
+            <div className="mt-5 space-y-2">
+              <p className="text-xs font-medium uppercase tracking-wide text-muted">
+                {t("project.candidates.instructions")}
+              </p>
+              <Textarea
+                rows={2}
+                value={instructions}
+                onChange={(event) => setInstructions(event.target.value)}
+                placeholder={t("project.candidates.instructionsPlaceholder")}
+              />
+              <Button
+                variant="secondary"
+                className="w-full"
+                disabled={!transcript || busy}
+                onClick={() => void reanalyzeClips()}
+              >
+                {t("project.candidates.reanalyze")}
+              </Button>
+            </div>
+          </Card>
+
+          <JobProgress job={job} />
+        </div>
+
+        <div className="space-y-6">
+          <TranscriptPanel
+            transcript={transcript}
+            onSegmentSaved={(updated: Segment) =>
+              setTranscript((current) =>
+                current
+                  ? {
+                      ...current,
+                      segments: current.segments.map((segment) =>
+                        segment.id === updated.id ? updated : segment,
+                      ),
+                    }
+                  : current,
+              )
+            }
+          />
+
+          <CandidatesList
+            projectId={projectId}
+            clips={clips}
+            onChange={(updated) =>
+              setClips((current) =>
+                current.map((clip) => (clip.id === updated.id ? updated : clip)),
+              )
+            }
+            onReload={() => void reloadClips()}
+          />
+        </div>
+      </div>
+    </AppShell>
+  );
+}

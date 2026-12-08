@@ -18,7 +18,8 @@
 | Stage 3 | Фоновая очередь, worker, повторы, отмена, прогресс (SSE) | готов |
 | Stage 4 | Транскрипция: FFmpeg-аудио, локальный Whisper, word-level таймкоды | готов |
 | Stage 5 | Поиск клипов: промпт, JSON Schema, кандидаты, оценки, валидация | готов |
-| Stage 6 | Frontend: каркас Next.js, auth, Dashboard, проекты | следующий |
+| Stage 6 | Frontend: Next.js, i18n EN/RU, вход, Dashboard, страница проекта | готов |
+| Stage 7 | Brand Kit, Media Library, правка границ клипа, превью | следующий |
 
 Полный план мелких этапов — `docs/ROADMAP.md`. Архитектура — `docs/ARCHITECTURE.md`.
 Решения по открытым вопросам ТЗ §25 — `docs/DECISIONS.md`.
@@ -40,6 +41,9 @@
 - Поиск клипов: LLM-адаптер с детерминированным mock-анализатором, JSON Schema §5.5,
   границы по словам, проверка длительности, отбрасывание выдуманного текста и дублей,
   редакторская оценка с объяснением, ручные кандидаты и повторный анализ.
+- Веб-интерфейс: вход и регистрация, Dashboard с фильтрами, создание проекта, загрузка файла
+  с прогрессом, запуск анализа с потоковым прогрессом, транскрипт с правкой, карточки
+  кандидатов, переключение языка EN/RU.
 - Единый формат ошибок с безопасным для пользователя сообщением.
 - 153 автотеста + пять сквозных smoke-тестов (HTTP-контракт, загрузка видео, worker,
   распознавание речи EN/RU, полный цикл «речь → транскрипт → клипы»).
@@ -48,7 +52,8 @@
 
 - Windows с PowerShell 5.1+ (проект также запускается на Linux/macOS).
 - Python 3.12 — виртуальное окружение уже создано в `.venv`.
-- Node.js 20+ — понадобится с этапа frontend.
+- Node.js 20+ и pnpm — нужны для веб-интерфейса. Если Node нет в `PATH`, `scripts\dev.cmd`
+  использует комплект рантайма DSH; можно указать свой путь через `NODE_EXE`.
 - FFmpeg/FFprobe — нужны для метаданных и обработки видео. Если их нет в `PATH`, укажите
   абсолютные пути в `FFMPEG_BINARY` / `FFPROBE_BINARY`. При полном отсутствии FFprobe
   сервер переключается на детерминированную mock-пробу и пишет предупреждение в журнал
@@ -79,6 +84,19 @@ Copy-Item backend\.env.example backend\.env
 # Swagger: http://127.0.0.1:8000/docs
 ```
 
+Веб-интерфейс (в четвёртом терминале):
+
+```powershell
+.\scripts\dev.cmd web-install     # один раз
+.\scripts\dev.cmd web             # http://127.0.0.1:3000
+.\scripts\dev.cmd web-build       # production-сборка
+.\scripts\dev.cmd web-start       # запуск собранного приложения
+```
+
+`dev.cmd` сам находит Node.js: сначала в `PATH`, затем в комплекте DSH-рантайма, поэтому
+глобально установленный Node не обязателен. Адрес backend задаётся в `frontend/.env.local`
+(`NEXT_PUBLIC_API_BASE_URL`), по умолчанию `http://127.0.0.1:8000`.
+
 Тесты и линтер:
 
 ```powershell
@@ -96,16 +114,21 @@ Copy-Item backend\.env.example backend\.env
 ```
 backend/
   app/
-    adapters/      storage (local/s3), media probe (ffprobe/mock), stt (whisper/mock), queue
-    api/v1/        HTTP-контракт (auth, workspaces, projects, brand-kits, assets, jobs, transcripts)
+    adapters/      storage (local/s3), media probe (ffprobe/mock), stt (whisper/mock), llm, queue
+    api/v1/        HTTP-контракт (auth, workspaces, projects, brand-kits, assets, jobs,
+                   transcripts, clips)
     core/          config, security, errors, logging
     db/            SQLAlchemy 2.0 модели и сессии
     schemas/       Pydantic-схемы запросов/ответов
-    services/      бизнес-логика, валидация, работа с заданиями
+    services/      бизнес-логика, валидация, работа с заданиями, промпты
     worker/        обработчики заданий и процесс worker
   alembic/         миграции
   scripts/         служебные скрипты (smoke_*.py, make_speech_fixtures.py)
   tests/           pytest (включая аудиофикстуры с речью)
+frontend/
+  src/app/         маршруты App Router: login, register, dashboard, projects/new, projects/[id]
+  src/components/  UI-примитивы в стиле shadcn/ui и экранные компоненты
+  src/lib/         API-клиент, auth-контекст, i18n, SSE-ридер, форматирование
 docs/
   TZ_dump.txt      полный текст ТЗ
   ROADMAP.md       мелкие этапы и статусы
@@ -113,6 +136,7 @@ docs/
   DECISIONS.md     ADR по открытым вопросам ТЗ
   API.md           фактический контракт API
 scripts/dev.ps1    единая точка входа для разработки на Windows
+scripts/dev.cmd    обёртка, работающая при отключённой политике выполнения скриптов
 ```
 
 ## Анализ клипов и LLM

@@ -15,6 +15,7 @@ var/
 *.sqlite3
 
 # Node / frontend
+.env*.local
 node_modules/
 .next/
 out/

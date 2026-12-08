@@ -13,7 +13,8 @@ param(
     [Parameter(Position = 0)]
     [ValidateSet(
         'setup', 'migrate', 'revision', 'run', 'worker', 'test', 'lint', 'smoke', 'smoke-media',
-        'smoke-worker', 'smoke-stt', 'smoke-clips', 'fixtures'
+        'smoke-worker', 'smoke-stt', 'smoke-clips', 'fixtures', 'web-install', 'web-build', 'web',
+        'web-start'
     )]
     [string]$Action = 'run',
 
@@ -25,7 +26,42 @@ param(
 $ErrorActionPreference = 'Stop'
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $backend = Join-Path $repoRoot 'backend'
+$frontend = Join-Path $repoRoot 'frontend'
 $python = Join-Path $repoRoot '.venv\Scripts\python.exe'
+
+function Resolve-Node {
+    $command = Get-Command node -ErrorAction SilentlyContinue
+    if ($command) { return $command.Source }
+    if ($env:NODE_EXE -and (Test-Path $env:NODE_EXE)) { return $env:NODE_EXE }
+    $candidates = @(
+        (Join-Path $env:USERPROFILE '.dsh\dsh-runtimes\dsh-primary-runtime\dependencies\node\bin\node.exe')
+    )
+    foreach ($candidate in $candidates) {
+        if (Test-Path $candidate) { return $candidate }
+    }
+    throw 'Node.js not found. Install Node 20+ or set NODE_EXE.'
+}
+
+function Resolve-Pnpm {
+    $command = Get-Command pnpm -ErrorAction SilentlyContinue
+    if ($command) { return @{ Node = (Resolve-Node); Args = @($command.Source) } }
+    $bundled = Join-Path $env:USERPROFILE '.dsh\dsh-runtimes\dsh-primary-runtime\dependencies\pnpm\bin\pnpm.mjs'
+    if (Test-Path $bundled) { return @{ Node = (Resolve-Node); Args = @($bundled) } }
+    throw 'pnpm not found. Install pnpm or use the bundled runtime.'
+}
+
+function Invoke-Frontend {
+    param([Parameter(ValueFromRemainingArguments = $true)][string[]]$FrontendArgs)
+    $node = Resolve-Node
+    $env:PATH = "$(Split-Path -Parent $node);$env:PATH"
+    $pnpm = Resolve-Pnpm
+    Push-Location $frontend
+    try {
+        & $pnpm.Node @($pnpm.Args + $FrontendArgs)
+        exit $LASTEXITCODE
+    }
+    finally { Pop-Location }
+}
 
 if (-not (Test-Path $python)) {
     throw "Virtual environment not found: $python. Create it with: python -m venv --system-site-packages .venv"
@@ -102,5 +138,20 @@ switch ($Action) {
     'fixtures' {
         & $python (Join-Path $backend 'scripts\make_speech_fixtures.py')
         exit $LASTEXITCODE
+    }
+    'web-install' {
+        Invoke-Frontend install
+    }
+    'web-build' {
+        $env:NEXT_TELEMETRY_DISABLED = '1'
+        Invoke-Frontend build
+    }
+    'web' {
+        $env:NEXT_TELEMETRY_DISABLED = '1'
+        Invoke-Frontend dev
+    }
+    'web-start' {
+        $env:NEXT_TELEMETRY_DISABLED = '1'
+        Invoke-Frontend start
     }
 }

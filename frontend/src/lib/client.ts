@@ -1,0 +1,102 @@
+import { ApiError, request, uploadPart } from "./api";
+import type {
+  Asset,
+  ClipCandidate,
+  Job,
+  JobProgress,
+  Project,
+  Segment,
+  TokenPair,
+  Transcript,
+  UploadPlan,
+  User,
+  Workspace,
+} from "./types";
+
+export { ApiError, uploadPart };
+
+export const api = {
+  auth: {
+    login: (email: string, password: string) =>
+      request<TokenPair>("/auth/login", { method: "POST", body: { email, password }, token: null }),
+    register: (email: string, password: string, displayName: string) =>
+      request<{ user: User; tokens: TokenPair; email_confirmation_token: string | null }>(
+        "/auth/register",
+        {
+          method: "POST",
+          body: { email, password, display_name: displayName || null },
+          token: null,
+        },
+      ),
+    me: () => request<{ user: User; workspace_ids: string[] }>("/auth/me"),
+  },
+  workspaces: {
+    list: () => request<Workspace[]>("/workspaces"),
+  },
+  projects: {
+    list: (workspaceId: string) =>
+      request<Project[]>(`/projects?workspace_id=${encodeURIComponent(workspaceId)}`),
+    get: (projectId: string) => request<Project>(`/projects/${projectId}`),
+    create: (payload: {
+      workspace_id: string;
+      workflow_type: "repurpose" | "product_ads";
+      title: string;
+      settings?: Record<string, unknown>;
+    }) => request<Project>("/projects", { method: "POST", body: payload }),
+    update: (projectId: string, payload: Record<string, unknown>) =>
+      request<Project>(`/projects/${projectId}`, { method: "PATCH", body: payload }),
+    archive: (projectId: string) =>
+      request<Project>(`/projects/${projectId}/archive`, { method: "POST" }),
+    remove: (projectId: string) => request<void>(`/projects/${projectId}`, { method: "DELETE" }),
+  },
+  assets: {
+    listForProject: (workspaceId: string, projectId: string) =>
+      request<Asset[]>(
+        `/assets?workspace_id=${encodeURIComponent(workspaceId)}&project_id=${encodeURIComponent(projectId)}`,
+      ),
+    initiate: (payload: {
+      workspace_id: string;
+      project_id: string;
+      asset_type: string;
+      filename: string;
+      mime_type: string;
+      size_bytes: number;
+    }) => request<UploadPlan>("/assets/upload/initiate", { method: "POST", body: payload }),
+    complete: (uploadId: string) =>
+      request<Asset>("/assets/upload/complete", {
+        method: "POST",
+        body: { upload_id: uploadId },
+      }),
+  },
+  jobs: {
+    get: (jobId: string) => request<Job>(`/jobs/${jobId}`),
+    listForProject: (workspaceId: string, projectId: string) =>
+      request<Job[]>(
+        `/jobs?workspace_id=${encodeURIComponent(workspaceId)}&project_id=${encodeURIComponent(projectId)}`,
+      ),
+  },
+  repurpose: {
+    analyze: (projectId: string, payload: { asset_id?: string; language?: string | null }) =>
+      request<Job>(`/projects/${projectId}/repurpose/analyze`, {
+        method: "POST",
+        body: payload,
+      }),
+    transcript: (projectId: string) =>
+      request<Transcript>(`/projects/${projectId}/transcript`),
+    updateSegment: (segmentId: string, text: string) =>
+      request<Segment>(`/transcript/segments/${segmentId}`, {
+        method: "PATCH",
+        body: { text },
+      }),
+  },
+  clips: {
+    list: (projectId: string) => request<ClipCandidate[]>(`/projects/${projectId}/clip-candidates`),
+    analyze: (projectId: string, payload: { instructions?: string | null; max_candidates?: number }) =>
+      request<Job>(`/projects/${projectId}/clips/analyze`, { method: "POST", body: payload }),
+    update: (clipId: string, payload: Record<string, unknown>) =>
+      request<ClipCandidate>(`/clip-candidates/${clipId}`, { method: "PATCH", body: payload }),
+    remove: (clipId: string) => request<void>(`/clip-candidates/${clipId}`, { method: "DELETE" }),
+  },
+};
+
+export type { JobProgress };

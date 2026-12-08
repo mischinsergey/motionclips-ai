@@ -138,17 +138,38 @@
 - [ ] `suggested_graphics` модель заполняет, но UI и рендер их пока не используют (Stage 6–9).
 - [ ] Нет пакетного выбора кандидатов и запуска рендера — следующий этап.
 
-## Stage 6 — Frontend: каркас, auth, Dashboard, Projects (Phase 1)
+## Stage 6 — Frontend: каркас, auth, Dashboard, проект (Phase 1) — готов
 
-- [ ] Next.js + TypeScript + Tailwind + shadcn/ui, i18n EN/RU.
-- [ ] Sign Up / Login, Dashboard с фильтрами (All/Repurpose/Product Ads/Processing/Completed/Failed).
-- [ ] New Project (выбор workflow), Project page, Brand Kit, Media Library (базово).
+- [x] Next.js 15 + React 19 + TypeScript + Tailwind; UI-примитивы в стиле shadcn/ui
+      (vendored в репозиторий, без CLI: Button, Input, Textarea, Label, Card, Badge).
+- [x] i18n EN/RU с переключателем в шапке, выбор языка сохраняется между сессиями.
+- [x] Экран входа и регистрации, JWT в localStorage, авто-вход по сохранённой сессии.
+- [x] Dashboard: список проектов, фильтры All/Repurpose/Product Ads/Processing/Completed/Failed,
+      пустое состояние, создание проекта.
+- [x] Создание проекта: выбор workflow, название.
+- [x] Страница проекта: загрузка файла частями с прогрессом, метаданные и предупреждения,
+      запуск анализа, потоковый прогресс заданий (транскрипция → поиск клипов),
+      транскрипт с правкой текста, карточки кандидатов с accept/reject/delete.
+- [x] CORS для обоих адресов фронтенда (`localhost:3000` и `127.0.0.1:3000`).
+- [x] `pnpm build` зелёный: typecheck + prerender 8 маршрутов.
 
-## Stage 7 — Candidate Clips UI и базовый редактор (Phase 1)
+**Демо:** `pnpm dev` (или `.\scripts\dev.cmd web`) на `http://127.0.0.1:3000`, backend на
+`http://127.0.0.1:8000`. Проверено: все маршруты отдают 200, CORS-preflight и реальные
+ответы содержат `Access-Control-Allow-Origin: http://127.0.0.1:3000`.
 
-- [ ] Карточки кандидатов: превью, таймкоды, transcript, тип, score, explanation, warnings.
-- [ ] Правка границ, preview участка, редактирование субтитров, вкл/выкл графики.
-- [ ] Пакетный выбор → запуск рендера, показ прогноза кредитов до запуска.
+**Осознанные ограничения этапа:**
+- [ ] Страницы Brand Kit и Media Library — только пункты навигации (выключены), появятся на Stage 7.
+- [ ] Нет визуального регрессионного теста: браузера в окружении нет, проверены сборка,
+      SSR-разметка и сетевые вызовы; визуальная проверка не выполнялась.
+- [ ] Редактирование границ клипа и превью-плеер — Stage 7.
+
+## Stage 7 — Brand Kit, Media Library и редактор клипа (Phase 1)
+
+- [ ] Экран Brand Kit: цвета, шрифт, стиль субтитров, motion-пресет, логотип, глоссарий.
+- [ ] Экран Media Library: список ресурсов, размеры, статусы, удаление.
+- [ ] Правка границ кандидата (start/end) с валидацией и пересчётом длительности.
+- [ ] Превью фрагмента: проигрывание выделенного участка, waveform по словам.
+- [ ] Пакетный выбор кандидатов и запуск рендера (подготовка к Stage 10).
 
 ## Stage 8 — Auto Reframe и preview (Phase 1)
 
