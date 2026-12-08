@@ -6,6 +6,7 @@ from fastapi import APIRouter
 
 from app.api.v1 import (
     ads,
+    analytics,
     assets,
     auth,
     brand_kits,
@@ -34,3 +35,4 @@ api_router.include_router(exports.router)
 api_router.include_router(products.router)
 api_router.include_router(ads.router)
 api_router.include_router(usage.router)
+api_router.include_router(analytics.router)

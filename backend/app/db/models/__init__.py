@@ -1,6 +1,7 @@
 """Регистрация моделей — импортируется Alembic и тестами."""
 
 from app.db.models.ad import AdBrief, AdConcept, Storyboard, StoryboardScene
+from app.db.models.analytics import AnalyticsEvent
 from app.db.models.brand_kit import BrandKit
 from app.db.models.clip import ClipCandidate
 from app.db.models.export import ExportAsset
@@ -15,6 +16,7 @@ from app.db.models.workspace import Workspace, WorkspaceMember
 
 __all__ = [
     "AdBrief",
+    "AnalyticsEvent",
     "AdConcept",
     "BrandKit",
     "ClipCandidate",
