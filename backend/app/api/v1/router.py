@@ -5,6 +5,7 @@ from __future__ import annotations
 from fastapi import APIRouter
 
 from app.api.v1 import (
+    ads,
     assets,
     auth,
     brand_kits,
@@ -30,3 +31,4 @@ api_router.include_router(transcripts.router)
 api_router.include_router(clips.router)
 api_router.include_router(exports.router)
 api_router.include_router(products.router)
+api_router.include_router(ads.router)
