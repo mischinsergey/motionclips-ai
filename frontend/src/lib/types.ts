@@ -219,3 +219,22 @@ export interface ExportRecord {
   motion_preset: string | null;
   created_at: string;
 }
+export interface UsageEntry {
+  id: string;
+  operation: string;
+  status: string;
+  reserved: number;
+  charged: number;
+  project_id: string | null;
+  job_id: string | null;
+  created_at: string | null;
+}
+
+export interface UsageSummary {
+  balance: number;
+  available: number;
+  reserved: number;
+  charged_total: number;
+  by_operation: Record<string, number>;
+  recent: UsageEntry[];
+}

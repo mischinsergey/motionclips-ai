@@ -26,7 +26,7 @@
 | Stage 11 | Product Ad Studio: товар, извлечение фактов, Product Truth Guard | частично (без медиа и UI) |
 | Stage 12 | Ad Brief, 3 концепции, storyboard с допуском только подтверждённых фактов | частично |
 | Stage 13 | Рекламный ролик из storyboard, TTS (mock и Windows SAPI), экспорт 9:16 | частично |
-| Stage 14 | Usage Ledger: резерв кредитов до операции, списание, возврат при сбое | частично (без платежей) |
+| Stage 14 | Usage Ledger и экран Billing: резерв, списание, возврат при сбое | частично (без платежей) |
 | Stage 15 | Аналитика событий, чек-лист публикации (AI/commercial disclosure) | частично |
 
 Полный план мелких этапов — `docs/ROADMAP.md`. Архитектура — `docs/ARCHITECTURE.md`.

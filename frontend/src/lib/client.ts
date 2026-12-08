@@ -1,6 +1,7 @@
 import { ApiError, request, uploadPart } from "./api";
 import type {
   ExportRecord,
+  UsageSummary,
   Asset,
   AssetAccess,
   BrandKit,
@@ -112,7 +113,10 @@ export const api = {
         body: { text },
       }),
   },
-  exports: {
+  usage: {
+    get: (workspaceId: string) =>
+      request<UsageSummary>(`/usage?workspace_id=${encodeURIComponent(workspaceId)}`),
+  },  exports: {
     list: (projectId: string) =>
       request<ExportRecord[]>(`/projects/${projectId}/exports`),
     zip: (projectId: string) =>

@@ -14,7 +14,7 @@ const NAV = [
   { href: "/dashboard", key: "nav.projects", enabled: true },
   { href: "/brand-kit", key: "nav.brandKit", enabled: true },
   { href: "/media", key: "nav.media", enabled: true },
-  { href: "/billing", key: "nav.billing", enabled: false },
+  { href: "/billing", key: "nav.billing", enabled: true },
 ];
 
 export function AppShell({ children }: { children: React.ReactNode }) {
