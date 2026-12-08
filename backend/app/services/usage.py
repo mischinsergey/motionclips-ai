@@ -33,6 +33,19 @@ OPERATION_COSTS: dict[str, int] = {
 }
 
 
+#: Сколько токенов покрывает один кредит для LLM-операций.
+TOKENS_PER_CREDIT = 1000
+#: Минимум кредитов за вызов модели, даже если ответ короткий.
+MIN_TOKENS_CREDITS = 1
+
+
+def credits_for_tokens(total_tokens: int) -> int:
+    """Токены в кредиты: один кредит за каждую 1000 токенов, минимум один."""
+    if total_tokens <= 0:
+        return 0
+    return max(MIN_TOKENS_CREDITS, -(-total_tokens // TOKENS_PER_CREDIT))
+
+
 def estimate_credits(task_type: str, units: int = 1) -> int:
     base = OPERATION_COSTS.get(task_type, 1)
     return max(0, base) * max(1, units)

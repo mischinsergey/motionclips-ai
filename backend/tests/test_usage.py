@@ -152,3 +152,67 @@ def test_usage_is_isolated_between_workspaces(client):
         ).status_code
         == 404
     )
+
+
+def test_credits_are_computed_from_tokens():
+    assert usage_service.credits_for_tokens(0) == 0
+    assert usage_service.credits_for_tokens(61) == 1
+    assert usage_service.credits_for_tokens(1000) == 1
+    assert usage_service.credits_for_tokens(1001) == 2
+    assert usage_service.credits_for_tokens(24_000) == 24
+
+
+def test_actual_charge_below_reservation_refunds_the_difference(client):
+    headers, workspace = _setup(client, email="tokens@example.com")
+
+    db = SessionLocal()
+    try:
+        from app.services import jobs as jobs_service
+
+        job = jobs_service.enqueue(
+            db,
+            workspace_id=workspace["id"],
+            task_type="product.extract_facts",
+            payload={},
+            max_attempts=1,
+        )
+        reserved = usage_service.find_reservation(db, job.id)
+        assert reserved is not None and reserved.credits_reserved == 3
+
+        # Провайдер вернул мало токенов: фактический расход 1 кредит вместо 3.
+        usage_service.charge(db, reserved, actual=usage_service.credits_for_tokens(800))
+        db.refresh(reserved)
+        assert reserved.credits_charged == 1
+    finally:
+        db.close()
+
+    usage = client.get(
+        "/api/v1/usage", params={"workspace_id": workspace["id"]}, headers=headers
+    ).json()
+    assert usage["charged_total"] == 1
+    assert usage["reserved"] == 0
+    assert usage["available"] == 999
+
+
+def test_actual_charge_above_reservation_is_not_capped(client):
+    headers, workspace = _setup(client, email="bigtokens@example.com")
+
+    db = SessionLocal()
+    try:
+        from app.services import jobs as jobs_service
+
+        job = jobs_service.enqueue(
+            db, workspace_id=workspace["id"], task_type="clip.analyze", payload={}, max_attempts=1
+        )
+        reserved = usage_service.find_reservation(db, job.id)
+        usage_service.charge(db, reserved, actual=usage_service.credits_for_tokens(41_000))
+        db.refresh(reserved)
+        assert reserved.credits_charged == 41
+    finally:
+        db.close()
+
+    usage = client.get(
+        "/api/v1/usage", params={"workspace_id": workspace["id"]}, headers=headers
+    ).json()
+    assert usage["charged_total"] == 41
+    assert usage["balance"] == 1000 - 41

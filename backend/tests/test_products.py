@@ -175,3 +175,65 @@ def test_products_are_isolated_between_workspaces(client):
         ).status_code
         == 404
     )
+
+
+def test_llm_extraction_keeps_facts_unverified(client):
+    headers, _workspace, product = _setup(client, email="llm-facts@example.com")
+
+    class FakeLlm:
+        name = "fake"
+        model = "fake-facts"
+
+        def complete_json(self, **_kwargs):
+            return {
+                "attributes": [{"name": "Battery", "value": "30 hours"}],
+                "claims": [{"text": "Runs 30 hours on one charge", "type": "feature"}],
+            }
+
+    from app.db.models.product import Product as ProductModel
+    from app.db.session import SessionLocal
+    from app.services.products import extract_facts
+
+    db = SessionLocal()
+    try:
+        row = db.get(ProductModel, product["id"])
+        result = extract_facts(db, row, llm=FakeLlm())
+    finally:
+        db.close()
+
+    assert result["extractor"] == "llm"
+    assert result["attributes_created"] >= 1
+    assert result["claims_created"] >= 1
+
+    facts = client.get(f"/api/v1/products/{product['id']}/facts", headers=headers).json()
+    claims = client.get(f"/api/v1/products/{product['id']}/claims", headers=headers).json()
+    assert any(item["attribute_name"] == "Battery" for item in facts)
+    assert all(item["status"] == "unverified" for item in facts)
+    assert all(claim["status"] == "unsupported" for claim in claims["claims"])
+    assert claims["summary"]["usable"] == 0
+
+
+def test_llm_failure_falls_back_to_deterministic(client):
+    headers, _workspace, product = _setup(client, email="llm-fail@example.com")
+
+    class BrokenLlm:
+        name = "broken"
+        model = "broken"
+
+        def complete_json(self, **_kwargs):
+            raise RuntimeError("provider is down")
+
+    from app.db.models.product import Product as ProductModel
+    from app.db.session import SessionLocal
+    from app.services.products import extract_facts
+
+    db = SessionLocal()
+    try:
+        row = db.get(ProductModel, product["id"])
+        result = extract_facts(db, row, llm=BrokenLlm())
+    finally:
+        db.close()
+
+    assert result["extractor"] == "deterministic"
+    facts = client.get(f"/api/v1/products/{product['id']}/facts", headers=headers).json()
+    assert facts, "детерминированный разбор должен дать факты"

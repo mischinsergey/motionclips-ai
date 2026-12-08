@@ -11,7 +11,7 @@ import json
 import re
 from typing import Any
 
-from app.adapters.llm.base import LlmError
+from app.adapters.llm.base import LlmError, TokenUsage
 
 _STOPWORDS = {
     "the",
@@ -80,6 +80,9 @@ def _title_from(text: str, limit: int = 8) -> str:
 class MockLlmProvider:
     name = "mock"
     model = "mock-clip-analyzer-v1"
+
+    def __init__(self) -> None:
+        self.last_usage = TokenUsage()
 
     def complete_json(
         self,

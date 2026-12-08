@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import Any, Protocol, runtime_checkable
 
 
@@ -37,3 +38,16 @@ class LlmProvider(Protocol):
     ) -> dict[str, Any]:
         """Возвращает разобранный JSON-ответ модели."""
         ...
+
+
+@dataclass(slots=True)
+class TokenUsage:
+    """Фактический расход токенов по одному вызову провайдера."""
+
+    prompt_tokens: int = 0
+    completion_tokens: int = 0
+    total_tokens: int = 0
+
+    @property
+    def billable(self) -> bool:
+        return self.total_tokens > 0

@@ -42,6 +42,7 @@ from app.db.models.media import (
 from app.db.models.product import Product
 from app.db.models.project import Project
 from app.db.models.transcript import Transcript
+from app.services import usage as usage_service
 from app.services.ad_render import ad_storage_key, render_ad
 from app.services.ads import storyboard_for_concept
 from app.services.audio import AudioExtractionError, extract_audio
@@ -344,6 +345,17 @@ def analyze_clips(ctx: JobContext) -> dict[str, Any]:
             internal=str(exc)[:1000],
         ) from exc
 
+    ctx.report(96, "Charging actual token usage")
+    # ТЗ §11.3: списываем фактический расход, а не оценку. Резерв уже сделан при постановке;
+    # разница между резервом и фактом возвращается на баланс внутри usage.charge.
+    actual_credits = usage_service.credits_for_tokens(outcome.tokens)
+    if actual_credits > 0:
+        usage_service.charge(
+            ctx.session,
+            usage_service.find_reservation(ctx.session, ctx.job.id),
+            actual=actual_credits,
+        )
+
     ctx.report(100, "Clips ready")
     return {
         "project_id": project.id,
@@ -353,6 +365,8 @@ def analyze_clips(ctx: JobContext) -> dict[str, Any]:
         "llm_provider": outcome.llm_provider,
         "llm_model": outcome.llm_model,
         "prompt_version": outcome.prompt_version,
+        "tokens": outcome.tokens,
+        "credits_charged": actual_credits,
     }
 
 
@@ -425,7 +439,7 @@ def extract_product_facts(ctx: JobContext) -> dict[str, Any]:
         raise JobError("product_not_found", "This product no longer exists.", retryable=False)
 
     ctx.report(20, "Reading the product card")
-    result = extract_facts(ctx.session, product)
+    result = extract_facts(ctx.session, product, llm=get_llm_provider())
     ctx.report(100, "Facts extracted")
     return {"product_id": product.id, **result}
 

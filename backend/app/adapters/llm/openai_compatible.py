@@ -15,7 +15,7 @@ from typing import Any
 
 import httpx
 
-from app.adapters.llm.base import LlmError
+from app.adapters.llm.base import LlmError, TokenUsage
 
 
 class OpenAiCompatibleLlm:
@@ -37,6 +37,7 @@ class OpenAiCompatibleLlm:
         self.timeout_seconds = timeout_seconds
         self.live_mode = live_mode
         self.max_cost_usd_per_job = max_cost_usd_per_job
+        self.last_usage = TokenUsage()
 
     # --- предохранители ---------------------------------------------------
     def _assert_callable(self) -> None:
@@ -147,6 +148,17 @@ class OpenAiCompatibleLlm:
                 "The AI provider returned an unexpected response.",
                 internal=str(exc)[:300],
             ) from exc
+
+        # Провайдер возвращает фактический расход токенов — он нужен биллингу (ТЗ §11.3).
+        usage = body.get("usage") or {}
+        self.last_usage = TokenUsage(
+            prompt_tokens=int(usage.get("prompt_tokens") or 0),
+            completion_tokens=int(usage.get("completion_tokens") or 0),
+            total_tokens=int(
+                usage.get("total_tokens")
+                or (int(usage.get("prompt_tokens") or 0) + int(usage.get("completion_tokens") or 0))
+            ),
+        )
 
         try:
             parsed = json.loads(content)

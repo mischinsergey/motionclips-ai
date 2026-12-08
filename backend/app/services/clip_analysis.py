@@ -45,6 +45,8 @@ _WORD_RE = re.compile(r"[\w'’\-]+", re.UNICODE)
 class AnalysisOutcome:
     created: list[ClipCandidate] = field(default_factory=list)
     skipped: list[dict[str, Any]] = field(default_factory=list)
+    #: Фактический расход токенов провайдера по этому вызову (ТЗ §11.3).
+    tokens: int = 0
     llm_provider: str = ""
     llm_model: str = ""
     prompt_version: str = PROMPT_VERSION
@@ -144,6 +146,7 @@ def analyze_transcript(
         max_tokens=settings.llm_max_output_tokens,
     )
     parsed = LlmCandidateList.model_validate(raw)
+    tokens_used = getattr(getattr(llm, "last_usage", None), "total_tokens", 0) or 0
 
     if replace_existing:
         for existing in session.query(ClipCandidate).filter(
@@ -152,7 +155,7 @@ def analyze_transcript(
             session.delete(existing)
         session.flush()
 
-    outcome = AnalysisOutcome(llm_provider=llm.name, llm_model=llm.model)
+    outcome = AnalysisOutcome(llm_provider=llm.name, llm_model=llm.model, tokens=tokens_used)
     words = _ordered_words(transcript)
     accepted_bounds: list[tuple[int, int]] = []
 
