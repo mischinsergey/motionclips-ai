@@ -3,6 +3,8 @@ import type {
   ExportRecord,
   UsageSummary,
   ClaimDigest,
+  AdConcept,
+  Storyboard,
   Product,
   ProductAttribute,
   ProductClaim,
@@ -117,7 +119,18 @@ export const api = {
         body: { text },
       }),
   },
-  usage: {
+  ads: {
+    createBrief: (productId: string, payload: Record<string, unknown>) =>
+      request<{ id: string }>(`/products/${productId}/ad-briefs`, { method: "POST", body: payload }),
+    concepts: (productId: string, briefId: string) =>
+      request<AdConcept[]>(`/products/${productId}/ad-briefs/${briefId}/generate-concepts`, {
+        method: "POST",
+      }),
+    storyboard: (conceptId: string) =>
+      request<Storyboard>(`/ad-concepts/${conceptId}/generate-storyboard`, { method: "POST" }),
+    render: (conceptId: string) =>
+      request<Job>(`/ad-concepts/${conceptId}/render`, { method: "POST" }),
+  },  usage: {
     get: (workspaceId: string) =>
       request<UsageSummary>(`/usage?workspace_id=${encodeURIComponent(workspaceId)}`),
   },  products: {

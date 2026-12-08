@@ -277,3 +277,33 @@ export interface ClaimDigest {
   };
   claims: ProductClaim[];
 }
+export interface AdConcept {
+  id: string;
+  ad_brief_id: string;
+  title: string;
+  hook: string;
+  script: string;
+  concept_type: string;
+  status: string;
+  used_claim_ids: string[];
+  warnings: { code: string; message: string }[];
+}
+
+export interface StoryboardScene {
+  id: string;
+  scene_index: number;
+  duration_ms: number;
+  voiceover_text: string;
+  on_screen_text: string;
+  visual_layout: string;
+  source_claim_ids: string[];
+}
+
+export interface Storyboard {
+  id: string;
+  ad_concept_id: string;
+  version: number;
+  status: string;
+  total_duration_ms: number;
+  scenes: StoryboardScene[];
+}
