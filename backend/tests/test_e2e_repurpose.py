@@ -9,11 +9,9 @@ from __future__ import annotations
 
 import pytest
 
-from tests.conftest import drain_jobs, auth_headers, find_binary, register_user, upload_asset
+from tests.conftest import auth_headers, drain_jobs, find_binary, register_user, upload_asset
 
-needs_ffmpeg = pytest.mark.skipif(
-    not find_binary("ffmpeg"), reason="FFmpeg is not available"
-)
+needs_ffmpeg = pytest.mark.skipif(not find_binary("ffmpeg"), reason="FFmpeg is not available")
 
 
 @needs_ffmpeg
@@ -54,9 +52,7 @@ def test_repurpose_pipeline_end_to_end(client, sample_video_bytes):
     assert transcript.status_code == 200
     assert transcript.json()["segments"], "транскрипт должен содержать сегменты"
 
-    clips = client.get(
-        f"/api/v1/projects/{project['id']}/clip-candidates", headers=headers
-    ).json()
+    clips = client.get(f"/api/v1/projects/{project['id']}/clip-candidates", headers=headers).json()
     assert clips, "анализ должен предложить хотя бы одного кандидата"
     clip = clips[0]
 
