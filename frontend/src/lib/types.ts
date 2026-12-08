@@ -205,3 +205,17 @@ export interface MotionPreset {
   outline: number;
   animation: string;
 }
+export interface ExportRecord {
+  id: string;
+  project_id: string | null;
+  clip_id: string | null;
+  title: string;
+  width: number;
+  height: number;
+  duration_ms: number;
+  codec: string;
+  file_size: number;
+  status: string;
+  motion_preset: string | null;
+  created_at: string;
+}

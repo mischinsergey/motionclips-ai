@@ -1,5 +1,6 @@
 import { ApiError, request, uploadPart } from "./api";
 import type {
+  ExportRecord,
   Asset,
   AssetAccess,
   BrandKit,
@@ -111,7 +112,16 @@ export const api = {
         body: { text },
       }),
   },
-  clips: {
+  exports: {
+    list: (projectId: string) =>
+      request<ExportRecord[]>(`/projects/${projectId}/exports`),
+    zip: (projectId: string) =>
+      request<ExportRecord>(`/projects/${projectId}/exports/zip`, { method: "POST" }),
+    downloadUrl: (exportId: string) =>
+      request<{ url: string; expires_at: string }>(`/exports/${exportId}/download-url`, {
+        method: "POST",
+      }),
+  },  clips: {
     list: (projectId: string) => request<ClipCandidate[]>(`/projects/${projectId}/clip-candidates`),
     analyze: (projectId: string, payload: { instructions?: string | null; max_candidates?: number }) =>
       request<Job>(`/projects/${projectId}/clips/analyze`, { method: "POST", body: payload }),

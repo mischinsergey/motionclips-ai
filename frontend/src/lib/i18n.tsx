@@ -143,6 +143,11 @@ const en: Dictionary = {
   "preview.offset": "Horizontal position",
   "preview.failed": "Preview failed",
   "preview.vertical": "Vertical 9:16 preview",
+  "exports.title": "Export Center",
+  "exports.hint": "ready files",
+  "exports.empty": "Rendered clips appear here.",
+  "exports.zip": "Download all (ZIP)",
+  "exports.download": "Download",
   "preview.preset": "Style",
   "preview.captions": "Captions",
 };
@@ -282,6 +287,11 @@ const ru: Dictionary = {
   "preview.offset": "Положение по горизонтали",
   "preview.failed": "Превью не удалось",
   "preview.vertical": "Вертикальное превью 9:16",
+  "exports.title": "Экспорт",
+  "exports.hint": "готовых файлов",
+  "exports.empty": "Отрендеренные ролики появятся здесь.",
+  "exports.zip": "Скачать всё (ZIP)",
+  "exports.download": "Скачать",
   "preview.preset": "Стиль",
   "preview.captions": "Субтитры",
 };

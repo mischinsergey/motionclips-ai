@@ -8,6 +8,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { AppShell } from "@/components/app-shell";
 import { CandidatesList } from "@/components/candidates-list";
 import { ClipPlayer } from "@/components/clip-player";
+import { ExportsPanel } from "@/components/exports-panel";
 import { JobProgress, type JobState } from "@/components/job-progress";
 import { TranscriptPanel } from "@/components/transcript-panel";
 import { UploadPanel } from "@/components/upload-panel";
@@ -317,6 +318,8 @@ export default function ProjectPage() {
               )
             }
           />
+
+          <ExportsPanel projectId={projectId} />
 
           <CandidatesList
             clips={clips}
