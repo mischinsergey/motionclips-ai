@@ -1,10 +1,10 @@
 <#
 .SYNOPSIS
-    Единая точка входа для разработки MotionClips AI на Windows.
+    Single entry point for MotionClips AI development on Windows.
 
 .DESCRIPTION
-    Действия: setup, migrate, run, test, lint, smoke, revision.
-    Использует виртуальное окружение репозитория (.venv) и backend/.env.
+    Actions: setup, migrate, revision, run, test, lint, smoke.
+    Uses the repository virtual environment (.venv) and backend/.env.
 
 .EXAMPLE
     .\scripts\dev.ps1 test
@@ -25,36 +25,28 @@ $backend = Join-Path $repoRoot 'backend'
 $python = Join-Path $repoRoot '.venv\Scripts\python.exe'
 
 if (-not (Test-Path $python)) {
-    throw "Не найдено виртуальное окружение: $python. Создайте его: python -m venv --system-site-packages .venv"
+    throw "Virtual environment not found: $python. Create it with: python -m venv --system-site-packages .venv"
 }
 
 $env:PYTHONPATH = $backend
-
-function Invoke-Alembic {
-    Push-Location $backend
-    try {
-        & $python -m alembic @args
-    }
-    finally {
-        Pop-Location
-    }
-}
 
 switch ($Action) {
     'setup' {
         if (-not (Test-Path (Join-Path $backend '.env'))) {
             Copy-Item (Join-Path $backend '.env.example') (Join-Path $backend '.env')
-            Write-Host 'Создан backend\.env из .env.example'
+            Write-Host 'Created backend\.env from .env.example'
         }
         & $python -m pip install -r (Join-Path $backend 'requirements-dev.txt')
         New-Item -ItemType Directory -Force -Path (Join-Path $backend 'var') | Out-Null
-        Write-Host 'Готово. Далее: .\scripts\dev.ps1 migrate'
+        Write-Host 'Done. Next: .\scripts\dev.ps1 migrate'
     }
     'migrate' {
-        Invoke-Alembic upgrade head
+        Push-Location $backend
+        try { & $python -m alembic upgrade head } finally { Pop-Location }
     }
     'revision' {
-        Invoke-Alembic revision --autogenerate -m $Message
+        Push-Location $backend
+        try { & $python -m alembic revision --autogenerate -m $Message } finally { Pop-Location }
     }
     'run' {
         Write-Host "API: http://127.0.0.1:$Port  (Swagger: http://127.0.0.1:$Port/docs)"
@@ -62,18 +54,11 @@ switch ($Action) {
         try {
             & $python -m uvicorn app.main:app --reload --host 127.0.0.1 --port $Port
         }
-        finally {
-            Pop-Location
-        }
+        finally { Pop-Location }
     }
     'test' {
         Push-Location $backend
-        try {
-            & $python -m pytest -q
-        }
-        finally {
-            Pop-Location
-        }
+        try { & $python -m pytest -q } finally { Pop-Location }
     }
     'lint' {
         Push-Location $backend
@@ -81,9 +66,7 @@ switch ($Action) {
             & $python -m ruff check .
             & $python -m ruff format --check .
         }
-        finally {
-            Pop-Location
-        }
+        finally { Pop-Location }
     }
     'smoke' {
         & $python (Join-Path $backend 'scripts\smoke_http.py') --base-url $BaseUrl

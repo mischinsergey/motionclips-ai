@@ -43,13 +43,13 @@
 Copy-Item backend\.env.example backend\.env
 
 # 2. Миграции базы данных (SQLite в backend\var\dev.db)
-.\scripts\dev.ps1 migrate
+.\scripts\dev.cmd migrate
 
 # 3. Запуск API
-.\scripts\dev.ps1 run
+.\scripts\dev.cmd run
 
 # 4. В другом терминале: проверка контракта
-.\scripts\dev.ps1 smoke
+.\scripts\dev.cmd smoke
 
 # Swagger: http://127.0.0.1:8000/docs
 ```
@@ -57,9 +57,14 @@ Copy-Item backend\.env.example backend\.env
 Тесты и линтер:
 
 ```powershell
-.\scripts\dev.ps1 test    # pytest, все тесты
-.\scripts\dev.ps1 lint    # ruff check + format --check
+.\scripts\dev.cmd test    # pytest, все тесты
+.\scripts\dev.cmd lint    # ruff check + format --check
 ```
+
+`dev.cmd` — тонкая обёртка над `dev.ps1`: она запускает PowerShell с
+`-ExecutionPolicy Bypass`, потому что на этой машине выполнение сценариев отключено
+политикой Windows. Если политика разрешает сценарии, можно вызывать `.\scripts\dev.ps1`
+напрямую.
 
 ## Структура репозитория
 
