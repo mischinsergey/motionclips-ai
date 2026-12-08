@@ -29,7 +29,7 @@
 | Stage 14 | Usage Ledger и экран Billing: резерв, списание, возврат при сбое | частично (без платежей) |
 | Stage 15 | Аналитика событий, чек-лист публикации (AI/commercial disclosure) | частично |
 
-Полный план мелких этапов — `docs/ROADMAP.md`. Архитектура — `docs/ARCHITECTURE.md`.
+Полный план мелких этапов — `docs/ROADMAP.md`. Соответствие критериям приёмки — `docs/ACCEPTANCE.md`. Архитектура — `docs/ARCHITECTURE.md`.
 Решения по открытым вопросам ТЗ §25 — `docs/DECISIONS.md`.
 
 ## Что уже работает
@@ -150,6 +150,7 @@ docs/
   ARCHITECTURE.md  слои, потоки, инварианты
   DECISIONS.md     ADR по открытым вопросам ТЗ
   API.md           фактический контракт API
+  ACCEPTANCE.md    соответствие критериям приёмки ТЗ §20
 scripts/dev.ps1    единая точка входа для разработки на Windows
 scripts/dev.cmd    обёртка, работающая при отключённой политике выполнения скриптов
 ```
