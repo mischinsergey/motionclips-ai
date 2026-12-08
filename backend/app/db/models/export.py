@@ -17,9 +17,12 @@ EXPORT_FAILED = "failed"
 class ExportAsset(UUIDPrimaryKeyMixin, Base):
     __tablename__ = "export_assets"
 
-    project_id: Mapped[str] = mapped_column(
-        String(36), ForeignKey("projects.id", ondelete="CASCADE"), index=True, nullable=False
+    # Экспорт клипа принадлежит проекту; экспорт рекламы — товару и концепции.
+    project_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("projects.id", ondelete="CASCADE"), index=True
     )
+    product_id: Mapped[str | None] = mapped_column(String(36), index=True)
+    ad_concept_id: Mapped[str | None] = mapped_column(String(36), index=True)
     clip_id: Mapped[str | None] = mapped_column(
         String(36), ForeignKey("clip_candidates.id", ondelete="SET NULL"), index=True
     )

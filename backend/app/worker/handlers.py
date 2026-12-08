@@ -25,7 +25,10 @@ from app.adapters.media.base import MediaProbe, MediaProbeError
 from app.adapters.queue.base import JobError, Queue
 from app.adapters.storage.base import Storage, StorageError
 from app.adapters.stt import SttError, get_stt_provider
+from app.adapters.tts import get_tts_provider
+from app.core.config import settings
 from app.core.security import utcnow
+from app.db.models.ad import AdBrief, AdConcept, StoryboardScene
 from app.db.models.clip import ClipCandidate
 from app.db.models.job import Job
 from app.db.models.media import (
@@ -39,6 +42,8 @@ from app.db.models.media import (
 from app.db.models.product import Product
 from app.db.models.project import Project
 from app.db.models.transcript import Transcript
+from app.services.ad_render import ad_storage_key, render_ad
+from app.services.ads import storyboard_for_concept
 from app.services.audio import AudioExtractionError, extract_audio
 from app.services.clip_analysis import analyze_transcript
 from app.services.clip_preview import render_clip_preview
@@ -58,6 +63,7 @@ TASK_CLIP_ANALYSIS = "clip.analyze"
 TASK_PREVIEW_RENDER = "clip.preview_render"
 TASK_RENDER_EXPORT = "clip.render_export"
 TASK_EXTRACT_FACTS = "product.extract_facts"
+TASK_RENDER_AD = "ad.render"
 
 
 @dataclass(slots=True)
@@ -422,3 +428,62 @@ def extract_product_facts(ctx: JobContext) -> dict[str, Any]:
     result = extract_facts(ctx.session, product)
     ctx.report(100, "Facts extracted")
     return {"product_id": product.id, **result}
+
+
+@task(TASK_RENDER_AD)
+def render_ad_task(ctx: JobContext) -> dict[str, Any]:
+    """Рендерит рекламный ролик из storyboard (ТЗ §6.6)."""
+    concept_id = ctx.payload.get("concept_id")
+    if not concept_id:
+        raise JobError("invalid_payload", "This job is missing the concept.", retryable=False)
+
+    concept = ctx.session.get(AdConcept, concept_id)
+    if concept is None:
+        raise JobError("concept_not_found", "This ad concept no longer exists.", retryable=False)
+    brief = ctx.session.get(AdBrief, concept.ad_brief_id)
+    product = ctx.session.get(Product, brief.product_id) if brief else None
+    if brief is None or product is None or product.workspace_id != ctx.job.workspace_id:
+        raise JobError("concept_not_found", "This ad concept no longer exists.", retryable=False)
+
+    storyboard = storyboard_for_concept(ctx.session, concept.id)
+    if storyboard is None:
+        raise JobError(
+            "storyboard_missing",
+            "Generate a storyboard before rendering this concept.",
+            retryable=False,
+        )
+    scenes = list(
+        ctx.session.scalars(
+            select(StoryboardScene)
+            .where(StoryboardScene.storyboard_id == storyboard.id)
+            .order_by(StoryboardScene.scene_index)
+        )
+    )
+
+    try:
+        result = render_ad(
+            concept=concept,
+            brief=brief,
+            storyboard=storyboard,
+            scenes=scenes,
+            tts=get_tts_provider(settings.tts_provider),
+            storage=ctx.storage,
+            storage_key=ad_storage_key(product.workspace_id, concept.id),
+            progress=ctx.report,
+        )
+    except PreviewRenderError as exc:
+        raise JobError(exc.code, exc.message, exc.internal, retryable=False) from exc
+
+    export = result["export"]
+    ctx.session.add(export)
+    ctx.session.commit()
+    ctx.session.refresh(export)
+    return {
+        "export_id": export.id,
+        "concept_id": concept.id,
+        "width": export.width,
+        "height": export.height,
+        "duration_ms": export.duration_ms,
+        "file_size": export.file_size,
+        "tts": settings.tts_provider,
+    }

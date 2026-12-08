@@ -149,7 +149,15 @@ def _authorized_export(session, user, export_id: str) -> ExportAsset:
     export = exports_service.get_export(session, export_id)
     if export is None:
         raise NotFoundError("export")
-    get_project_for_user(session, user, export.project_id)
+    if export.project_id:
+        get_project_for_user(session, user, export.project_id)
+    elif export.product_id:
+        # Рекламный ролик принадлежит товару, а не проекту.
+        from app.services.products import get_product
+
+        get_product(session, user, export.product_id)
+    else:
+        raise NotFoundError("export")
     return export
 
 

@@ -10,8 +10,11 @@ from pydantic import Field, StringConstraints
 from app.api.deps import CurrentUser, SessionDep
 from app.db.models.ad import AdBrief, AdConcept, StoryboardScene
 from app.schemas.base import APIModel
+from app.schemas.job import JobOut, job_to_out
 from app.services import ads as ads_service
+from app.services import jobs as jobs_service
 from app.services import products as products_service
+from app.worker.handlers import TASK_RENDER_AD
 
 router = APIRouter(tags=["ads"])
 
@@ -220,3 +223,54 @@ def get_storyboard(concept_id: str, user: CurrentUser, session: SessionDep) -> S
         total_duration_ms=sum(scene.duration_ms for scene in scenes),
         scenes=[_scene_out(scene) for scene in scenes],
     )
+
+
+@router.post(
+    "/ad-concepts/{concept_id}/render",
+    response_model=JobOut,
+    status_code=status.HTTP_202_ACCEPTED,
+    summary="Отрендерить рекламный ролик из storyboard",
+)
+def render_ad(concept_id: str, user: CurrentUser, session: SessionDep) -> JobOut:
+    concept = ads_service.concept_or_404(session, concept_id)
+    brief = session.get(AdBrief, concept.ad_brief_id)
+    product = products_service.get_product(session, user, brief.product_id)
+    job = jobs_service.enqueue(
+        session,
+        workspace_id=product.workspace_id,
+        task_type=TASK_RENDER_AD,
+        payload={"concept_id": concept.id},
+    )
+    return job_to_out(job)
+
+
+@router.get(
+    "/products/{product_id}/exports",
+    summary="Готовые рекламные ролики товара",
+)
+def list_product_exports(product_id: str, user: CurrentUser, session: SessionDep) -> list[dict]:
+    from sqlalchemy import select
+
+    from app.db.models.export import ExportAsset
+
+    product = products_service.get_product(session, user, product_id)
+    rows = session.scalars(
+        select(ExportAsset)
+        .where(ExportAsset.product_id == product.id)
+        .order_by(ExportAsset.created_at.desc())
+    )
+    return [
+        {
+            "id": export.id,
+            "ad_concept_id": export.ad_concept_id,
+            "title": export.title,
+            "width": export.width,
+            "height": export.height,
+            "duration_ms": export.duration_ms,
+            "file_size": export.file_size,
+            "status": export.status,
+            "tts": (export.render_settings or {}).get("tts"),
+            "created_at": export.created_at.isoformat() if export.created_at else None,
+        }
+        for export in rows
+    ]
