@@ -70,9 +70,13 @@ class Settings(BaseSettings):
     storage_s3_access_key_id: str = ""
     storage_s3_secret_access_key: str = ""
 
-    # --- Очередь (ADR-009) ---
-    queue_backend: Literal["memory", "redis"] = "memory"
+    # --- Очередь (ADR-009, ADR-012) ---
+    queue_backend: Literal["database", "redis"] = "database"
     redis_url: str = "redis://localhost:6379/0"
+    job_max_attempts: int = 3
+    job_retry_backoff_seconds: int = 15
+    job_poll_seconds: float = 0.5
+    job_lock_timeout_minutes: int = 30
 
     # --- Провайдеры AI (ADR-004) ---
     llm_provider: str = "mock"

@@ -17,8 +17,11 @@ from app.schemas.asset import (
     UploadInitiateOut,
     UploadPartOut,
 )
+from app.schemas.job import JobOut, job_to_out
 from app.services import assets as assets_service
+from app.services import jobs as jobs_service
 from app.services import uploads as uploads_service
+from app.worker.handlers import TASK_PROBE_ASSET
 
 router = APIRouter(prefix="/assets", tags=["assets"])
 
@@ -153,6 +156,25 @@ def list_assets(
 @router.get("/{asset_id}", response_model=AssetOut, summary="Один ресурс")
 def get_asset(asset_id: str, user: CurrentUser, session: SessionDep) -> AssetOut:
     return _to_out(assets_service.get_asset(session, user, asset_id))
+
+
+@router.post(
+    "/{asset_id}/reprobe",
+    response_model=JobOut,
+    status_code=status.HTTP_202_ACCEPTED,
+    summary="Перечитать метаданные файла в фоне",
+)
+def reprobe_asset(asset_id: str, user: CurrentUser, session: SessionDep) -> JobOut:
+    """Полезно после прямой загрузки в S3, когда файла ещё нет на диске сервера."""
+    asset = assets_service.get_asset(session, user, asset_id)
+    job = jobs_service.enqueue(
+        session,
+        workspace_id=asset.workspace_id,
+        project_id=asset.project_id,
+        task_type=TASK_PROBE_ASSET,
+        payload={"asset_id": asset.id},
+    )
+    return job_to_out(job)
 
 
 @router.delete("/{asset_id}", status_code=status.HTTP_204_NO_CONTENT, summary="Удалить ресурс")

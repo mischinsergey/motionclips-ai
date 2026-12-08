@@ -11,7 +11,10 @@
 #>
 param(
     [Parameter(Position = 0)]
-    [ValidateSet('setup', 'migrate', 'revision', 'run', 'test', 'lint', 'smoke', 'smoke-media')]
+    [ValidateSet(
+        'setup', 'migrate', 'revision', 'run', 'worker', 'test', 'lint', 'smoke', 'smoke-media',
+        'smoke-worker'
+    )]
     [string]$Action = 'run',
 
     [string]$Message = 'change',
@@ -59,19 +62,33 @@ switch ($Action) {
     'test' {
         Push-Location $backend
         try { & $python -m pytest -q } finally { Pop-Location }
+        exit $LASTEXITCODE
     }
     'lint' {
         Push-Location $backend
         try {
             & $python -m ruff check .
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
             & $python -m ruff format --check .
+            exit $LASTEXITCODE
         }
         finally { Pop-Location }
     }
     'smoke' {
         & $python (Join-Path $backend 'scripts\smoke_http.py') --base-url $BaseUrl
+        exit $LASTEXITCODE
     }
     'smoke-media' {
         & $python (Join-Path $backend 'scripts\smoke_media.py') --base-url $BaseUrl
+        exit $LASTEXITCODE
+    }
+    'worker' {
+        Write-Host 'Worker: background jobs (Ctrl+C to stop)'
+        Push-Location $backend
+        try { & $python -m app.worker } finally { Pop-Location }
+    }
+    'smoke-worker' {
+        & $python (Join-Path $backend 'scripts\smoke_worker.py') --base-url $BaseUrl
+        exit $LASTEXITCODE
     }
 }

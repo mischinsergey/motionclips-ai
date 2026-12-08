@@ -1,0 +1,197 @@
+"""Обработчики фоновых заданий.
+
+Обработчик — обычная функция от ``JobContext``: читает payload, отчитывается о прогрессе,
+возвращает результат для сохранения в задании. Ожидаемые ошибки поднимают ``JobError``
+с безопасным текстом для пользователя; всё остальное считается внутренней ошибкой.
+"""
+
+from __future__ import annotations
+
+import logging
+import shutil
+import tempfile
+import traceback
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.adapters.media.base import MediaProbe, MediaProbeError
+from app.adapters.queue.base import JobError, Queue
+from app.adapters.storage.base import Storage, StorageError
+from app.core.security import utcnow
+from app.db.models.job import Job
+from app.db.models.media import (
+    ASSET_READY,
+    ASSET_REJECTED,
+    UPLOAD_EXPIRED,
+    UPLOAD_INITIATED,
+    MediaAsset,
+    UploadSession,
+)
+from app.services.media_rules import check_media, media_warnings
+
+logger = logging.getLogger(__name__)
+
+TASK_PROBE_ASSET = "media.probe_asset"
+TASK_CLEANUP_UPLOADS = "uploads.cleanup_expired"
+
+
+@dataclass(slots=True)
+class JobContext:
+    job: Job
+    session: Session
+    queue: Queue
+    storage: Storage
+    probe: MediaProbe
+
+    @property
+    def payload(self) -> dict[str, Any]:
+        return self.job.payload_json or {}
+
+    def report(self, percent: int, message: str | None = None) -> None:
+        self.queue.report_progress(self.session, self.job, percent, message)
+
+
+Handler = Callable[[JobContext], dict[str, Any]]
+
+_HANDLERS: dict[str, Handler] = {}
+
+
+def task(name: str) -> Callable[[Handler], Handler]:
+    def register(handler: Handler) -> Handler:
+        _HANDLERS[name] = handler
+        return handler
+
+    return register
+
+
+def get_handler(task_type: str) -> Handler | None:
+    return _HANDLERS.get(task_type)
+
+
+def registered_tasks() -> list[str]:
+    return sorted(_HANDLERS)
+
+
+def _materialize(storage: Storage, key: str) -> tuple[Path, Path | None]:
+    """Возвращает локальный путь к объекту и временный каталог, если он создан."""
+    try:
+        return storage.local_path(key), None
+    except StorageError:
+        pass
+    temp_dir = Path(tempfile.mkdtemp(prefix="motionclips-job-"))
+    suffix = Path(key).suffix or ".bin"
+    target = temp_dir / f"object{suffix}"
+    with storage.open_read(key) as source, target.open("wb") as destination:
+        shutil.copyfileobj(source, destination, 1024 * 1024)
+    return target, temp_dir
+
+
+@task(TASK_PROBE_ASSET)
+def probe_asset(ctx: JobContext) -> dict[str, Any]:
+    """Перечитывает метаданные существующего ресурса (нужно после прямой загрузки в S3)."""
+    asset_id = ctx.payload.get("asset_id")
+    if not asset_id:
+        raise JobError(
+            "invalid_payload",
+            "This job is missing the asset to inspect.",
+            retryable=False,
+        )
+
+    asset = ctx.session.get(MediaAsset, asset_id)
+    if asset is None:
+        raise JobError("asset_not_found", "The media file no longer exists.", retryable=False)
+    if asset.workspace_id != ctx.job.workspace_id:
+        raise JobError("asset_not_found", "The media file no longer exists.", retryable=False)
+
+    ctx.report(10, "Reading media metadata")
+    path, temp_dir = _materialize(ctx.storage, asset.storage_key)
+    try:
+        try:
+            info = ctx.probe.probe(path)
+        except MediaProbeError as exc:
+            asset.status = ASSET_REJECTED
+            asset.failure_code = exc.code
+            asset.failure_message = exc.message
+            ctx.session.commit()
+            raise JobError(exc.code, exc.message, retryable=False) from exc
+    finally:
+        if temp_dir is not None:
+            shutil.rmtree(temp_dir, ignore_errors=True)
+
+    ctx.report(70, "Saving metadata")
+    asset.duration_ms = info.duration_ms
+    asset.width = info.width
+    asset.height = info.height
+    asset.fps = info.fps
+    asset.video_codec = info.video_codec
+    asset.audio_codec = info.audio_codec
+    asset.audio_streams = info.audio_streams
+    asset.probe_json = info.raw or {}
+    asset.warnings = media_warnings(
+        height=info.height, duration_ms=info.duration_ms, asset_type=asset.asset_type
+    )
+
+    rejection = check_media(asset.asset_type, info)
+    if rejection is not None:
+        code, message = rejection
+        asset.status = ASSET_REJECTED
+        asset.failure_code = code
+        asset.failure_message = message
+        ctx.session.commit()
+        raise JobError(code, message, retryable=False)
+
+    asset.status = ASSET_READY
+    asset.failure_code = None
+    asset.failure_message = None
+    ctx.session.commit()
+    ctx.report(100, "Metadata updated")
+    return {
+        "asset_id": asset.id,
+        "duration_ms": asset.duration_ms,
+        "width": asset.width,
+        "height": asset.height,
+        "fps": asset.fps,
+        "audio_streams": asset.audio_streams,
+    }
+
+
+@task(TASK_CLEANUP_UPLOADS)
+def cleanup_expired_uploads(ctx: JobContext) -> dict[str, Any]:
+    """Освобождает временные части незавершённых загрузок (ТЗ §11.4: контроль storage)."""
+    now = utcnow()
+    sessions = list(
+        ctx.session.scalars(select(UploadSession).where(UploadSession.status == UPLOAD_INITIATED))
+    )
+    expired = 0
+    removed_parts = 0
+    for index, upload in enumerate(sessions, start=1):
+        expires_at = upload.expires_at
+        if expires_at.tzinfo is None:
+            expires_at = expires_at.replace(tzinfo=now.tzinfo)
+        if expires_at > now:
+            continue
+        ctx.storage.discard_upload(upload.upload_key)
+        upload.status = UPLOAD_EXPIRED
+        upload.updated_at = now
+        expired += 1
+        removed_parts += 1
+        ctx.report(int(index / max(1, len(sessions)) * 100), "Removing expired uploads")
+    ctx.session.commit()
+    return {"expired_uploads": expired, "cleaned": removed_parts}
+
+
+def describe_failure(exc: BaseException) -> tuple[str, str, str, bool]:
+    """Разделяет безопасное сообщение, внутренние подробности и признак повтора."""
+    if isinstance(exc, JobError):
+        return exc.code, exc.user_message, exc.internal or "", exc.retryable
+    return (
+        "internal_error",
+        "Something went wrong while processing this job. It will be retried.",
+        traceback.format_exc()[:4000],
+        True,
+    )

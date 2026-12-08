@@ -13,7 +13,13 @@ import unicodedata
 from dataclasses import dataclass
 
 from app.core.config import settings
-from app.db.models.media import ASSET_AUDIO, ASSET_IMAGE, ASSET_LOGO, ASSET_SOURCE_VIDEO
+from app.db.models.media import (
+    ASSET_AUDIO,
+    ASSET_IMAGE,
+    ASSET_LOGO,
+    ASSET_OUTPUT,
+    ASSET_SOURCE_VIDEO,
+)
 
 ALLOWED_MIME: dict[str, set[str]] = {
     ASSET_SOURCE_VIDEO: {"video/mp4", "video/quicktime", "video/webm"},
@@ -159,3 +165,29 @@ def media_warnings(
             }
         )
     return warnings
+
+
+def check_media(asset_type: str, info) -> tuple[str, str] | None:
+    """Решает, пригоден ли файл к обработке. Одна проверка для загрузки и для worker.
+
+    Возвращает (код, безопасное сообщение) или None, если файл годен.
+    """
+    limit_ms = settings.upload_max_duration_minutes * 60 * 1000
+
+    if asset_type in {ASSET_SOURCE_VIDEO, ASSET_OUTPUT} and not info.has_video:
+        return ("not_a_video", "This file has no video track. Please upload a video file.")
+    if asset_type in {ASSET_SOURCE_VIDEO, ASSET_AUDIO} and not info.has_audio:
+        return (
+            "no_audio_stream",
+            "This file has no audio track. We need audio to transcribe and find clips.",
+        )
+    if info.duration_ms is None:
+        return ("duration_unknown", "We could not read this file's duration.")
+    if info.duration_ms <= 0:
+        return ("empty_media", "This file has no playable content.")
+    if info.duration_ms > limit_ms:
+        return (
+            "duration_exceeded",
+            f"The file is longer than the {settings.upload_max_duration_minutes} minute limit.",
+        )
+    return None

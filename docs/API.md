@@ -236,6 +236,64 @@ Access-токен в качестве refresh отклоняется (`401`).
 `video_codec`, `audio_codec`, `audio_streams`, а также `warnings` (например,
 `low_resolution`) и, для отклонённых файлов, `failure_code` / `failure_message`.
 
+## Фоновые задания
+
+Любая длительная операция выполняется асинхронно (ТЗ §17.2): эндпоинт создаёт задание и
+возвращает `202`, состояние читается отдельно.
+
+### `GET /jobs?workspace_id=…` → `200`
+
+Фильтры: `project_id`, `task_type`, `status`, `limit` (1–200, по умолчанию 50).
+
+### `GET /jobs/{job_id}` → `200`
+
+```json
+{
+  "id": "uuid",
+  "task_type": "media.probe_asset",
+  "status": "queued",
+  "progress": 0,
+  "progress_message": null,
+  "attempts": 0,
+  "max_attempts": 3,
+  "result": {},
+  "error_code": null,
+  "user_safe_error_message": null,
+  "cancellation_requested": false,
+  "created_at": "...",
+  "started_at": null,
+  "completed_at": null
+}
+```
+
+`status` ∈ `queued | running | succeeded | failed | cancelled`.
+
+### `POST /jobs/{job_id}/cancel` → `200`
+
+Задание в статусе `queued` отменяется сразу; у `running` выставляется флаг, и worker
+останавливается при следующем отчёте о прогрессе. Завершённое задание отменить нельзя —
+`409 job_not_cancellable`.
+
+### `GET /jobs/{job_id}/events` → `text/event-stream`
+
+Поток Server-Sent Events с компактными снимками прогресса. Событие `end` закрывает поток;
+поток живёт не более 5 минут.
+
+```
+data: {"job_id": "…", "status": "running", "progress": 40, "message": "Reading media metadata", …}
+
+event: end
+data: {}
+```
+
+### `POST /assets/{asset_id}/reprobe` → `202`
+
+Ставит задание `media.probe_asset`: перечитать метаданные файла и переоценить пригодность.
+Полезно после прямой загрузки в объектное хранилище. Возвращает `JobOut`.
+
+Повторяемые ошибки (сбои провайдера, внутренние) ставятся на повтор с растущей паузой;
+неповторяемые (нет аудиодорожки, неизвестный тип задания) завершают задание сразу.
+
 ## Изоляция арендаторов
 
 Все ресурсы проверяются на членство в рабочем пространстве. Чужой проект, Brand Kit или

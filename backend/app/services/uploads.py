@@ -26,12 +26,9 @@ from app.core.config import settings
 from app.core.errors import AppError, NotFoundError
 from app.core.security import utcnow
 from app.db.models.media import (
-    ASSET_AUDIO,
-    ASSET_OUTPUT,
     ASSET_PENDING,
     ASSET_READY,
     ASSET_REJECTED,
-    ASSET_SOURCE_VIDEO,
     ASSET_UPLOADED,
     UPLOAD_CANCELLED,
     UPLOAD_COMPLETED,
@@ -47,6 +44,7 @@ from app.schemas.asset import UploadInitiate, UploadPartTarget
 from app.services.access import require_workspace
 from app.services.media_rules import (
     ValidationFailure,
+    check_media,
     extension_for,
     media_warnings,
     normalize_mime,
@@ -240,29 +238,6 @@ def _reject(
     session.commit()
 
 
-def _check_media(asset: MediaAsset, info: MediaInfo) -> tuple[str, str] | None:
-    """Возвращает (код, сообщение), если файл не пригоден к обработке."""
-    limit_ms = settings.upload_max_duration_minutes * 60 * 1000
-
-    if asset.asset_type in {ASSET_SOURCE_VIDEO, ASSET_OUTPUT} and not info.has_video:
-        return ("not_a_video", "This file has no video track. Please upload a video file.")
-    if asset.asset_type in {ASSET_SOURCE_VIDEO, ASSET_AUDIO} and not info.has_audio:
-        return (
-            "no_audio_stream",
-            "This file has no audio track. We need audio to transcribe and find clips.",
-        )
-    if info.duration_ms is None:
-        return ("duration_unknown", "We could not read this file's duration.")
-    if info.duration_ms > limit_ms:
-        return (
-            "duration_exceeded",
-            f"The file is longer than the {settings.upload_max_duration_minutes} minute limit.",
-        )
-    if info.duration_ms <= 0:
-        return ("empty_media", "This file has no playable content.")
-    return None
-
-
 def complete_upload(
     session: Session,
     user: User,
@@ -353,7 +328,7 @@ def complete_upload(
         height=info.height, duration_ms=info.duration_ms, asset_type=asset.asset_type
     )
 
-    rejection = _check_media(asset, info) if probe_ran else None
+    rejection = check_media(asset.asset_type, info) if probe_ran else None
     if rejection is not None:
         code, message = rejection
         storage.delete(asset.storage_key)

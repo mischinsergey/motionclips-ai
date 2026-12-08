@@ -52,6 +52,11 @@ os.environ.update(
         "UPLOAD_MAX_DURATION_MINUTES": "60",
         "FFMPEG_BINARY": find_binary("ffmpeg") or "ffmpeg",
         "FFPROBE_BINARY": find_binary("ffprobe") or "ffprobe",
+        # Очередь: без пауз, чтобы тесты worker были быстрыми и детерминированными.
+        "QUEUE_BACKEND": "database",
+        "JOB_RETRY_BACKOFF_SECONDS": "0",
+        "JOB_POLL_SECONDS": "0.01",
+        "JOB_MAX_ATTEMPTS": "3",
     }
 )
 
