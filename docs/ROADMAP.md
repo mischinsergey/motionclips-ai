@@ -1,0 +1,149 @@
+# MotionClips AI — план реализации (мелкие этапы)
+
+Источник требований: `docs/TZ_dump.txt` (полный текст ТЗ v0.2, 8 декабря 2026).
+ТЗ делит работу на Phase 0–5. Ниже эти фазы разбиты на **мелкие вертикальные этапы**:
+каждый этап заканчивается работающим приложением, тестами и демонстрацией, как требует
+раздел 24 ТЗ («Работать небольшими вертикальными этапами»).
+
+Легенда статуса: `[ ]` не начат, `[~]` в работе, `[x]` готов и проверен.
+
+---
+
+## Stage 0 — Фундамент репозитория и решения (Phase 0)
+
+- [x] Аудит окружения: Windows, Python 3.12 (bundled), Node 24 (bundled), pip/npm доступны.
+- [x] Зафиксировать план этапов (`docs/ROADMAP.md`).
+- [x] Зафиксировать архитектурные решения и значения по умолчанию для открытых вопросов ТЗ §25 (`docs/DECISIONS.md`).
+- [x] Каркас репозитория: `backend/`, `frontend/` (позже), `docs/`.
+- [x] Виртуальное окружение Python + зафиксированные зависимости (`backend/requirements*.txt`).
+- [x] `.env.example`, `.gitignore`, README с локальной инструкцией запуска.
+- [x] Тесты запускаются (`pytest`) — каркас зелёный.
+
+**Демо:** `pytest` зелёный, `uvicorn app.main:app` отдаёт `/health`.
+
+## Stage 1 — Ядро backend: auth, Workspace, Project, BrandKit (Phase 1)
+
+- [x] Конфигурация через env (`pydantic-settings`), без секретов в коде.
+- [x] SQLAlchemy 2.0 модели: `User`, `Workspace`, `WorkspaceMember`, `Project`, `BrandKit`.
+- [x] Alembic + первая миграция (SQLite для разработки, PostgreSQL целевой).
+- [x] Регистрация по email + пароль (bcrypt), JWT access/refresh, `/auth/me`.
+- [x] Подтверждение email — заглушка с токеном в консоль (провайдер почты позже).
+- [x] Проверка владельца/workspace на каждом ресурсе (tenant isolation).
+- [x] CRUD: workspaces, projects (rename/archive/delete), brand-kits.
+- [x] Тесты: регистрация, логин, изоляция проектов между пользователями, RBAC.
+
+**Демо:** через HTTP-клиент: регистрация → workspace → проект → brand kit → чужой юзер получает 404.
+
+## Stage 2 — Media Library и загрузка файлов (Phase 1)
+
+- [ ] Абстракция хранилища: `local` (dev) и `s3` (R2/S3) драйверы, приватные ключи.
+- [ ] `POST /assets/upload/initiate` → signed URL(ы), multipart/resumable, `POST /assets/upload/complete`.
+- [ ] Валидация MIME, размера, расширения, безопасное имя объекта, квоты.
+- [ ] FFprobe-метаданные (duration, w/h, fps, codecs, audio streams, size), отказ без аудио.
+- [ ] Таблица `MediaAsset`, привязка к workspace/project, удаление по запросу.
+- [ ] Тесты: happy path, плохой MIME, превышение лимита, отсутствие аудио, path traversal.
+
+## Stage 3 — Фоновая очередь и job-модель (Phase 1)
+
+- [ ] Таблица `Job` (job_id, owner, project_id, task_type, status, progress, retries, error_code,
+      user_safe_error_message, internal_error_details) — §10.3.
+- [ ] Worker-процесс, отдельный от web; Redis как брокер, in-memory брокер для dev/тестов.
+- [ ] Идемпотентность (idempotency key), ограниченные retry, сохранение статуса после рестарта.
+- [ ] `GET /jobs/{id}`, SSE-канал прогресса для UI.
+
+## Stage 4 — Транскрипция (Phase 1)
+
+- [ ] Извлечение аудио (FFmpeg) → нормализация → `original` файл в storage.
+- [ ] STT adapter: интерфейс + `mock` провайдер + один реальный (Word/segment timestamps).
+- [ ] Определение языка, `TranscriptSegment`, `TranscriptWord`, confidence, diarization-хук.
+- [ ] Ручная коррекция, исходный транскрипт сохраняется отдельно от правок.
+- [ ] Тесты на фикстурах RU/EN.
+
+## Stage 5 — Поиск клипов (Clip Analysis) (Phase 1)
+
+- [ ] Промпт + JSON Schema для кандидатов (§5.5), валидация выхода LLM, версионирование промпта/модели.
+- [ ] LLM adapter: `mock` + реальный провайдер, конфигурируемый.
+- [ ] Поиск по типам (story/tip/opinion/fact/list/comparison/qa), пользовательские инструкции.
+- [ ] Оценка `editorial_score` + `score_explanation` + `warnings` (не прогноз охватов).
+- [ ] CRUD кандидатов, границы по словам, защита от дублей и выдуманных реплик.
+
+## Stage 6 — Frontend: каркас, auth, Dashboard, Projects (Phase 1)
+
+- [ ] Next.js + TypeScript + Tailwind + shadcn/ui, i18n EN/RU.
+- [ ] Sign Up / Login, Dashboard с фильтрами (All/Repurpose/Product Ads/Processing/Completed/Failed).
+- [ ] New Project (выбор workflow), Project page, Brand Kit, Media Library (базово).
+
+## Stage 7 — Candidate Clips UI и базовый редактор (Phase 1)
+
+- [ ] Карточки кандидатов: превью, таймкоды, transcript, тип, score, explanation, warnings.
+- [ ] Правка границ, preview участка, редактирование субтитров, вкл/выкл графики.
+- [ ] Пакетный выбор → запуск рендера, показ прогноза кредитов до запуска.
+
+## Stage 8 — Auto Reframe и preview (Phase 1)
+
+- [ ] Center Crop, Single Speaker Face Follow, Manual Reframe; Two-Person Split (ограниченно).
+- [ ] Детекция/трекинг лица (OpenCV/MediaPipe), сглаживание окна, отсутствие скачков.
+- [ ] Превью-рендер в низком разрешении, вертикальный MP4 1080×1920.
+
+## Stage 9 — Motion Design Engine (Phase 1)
+
+- [ ] Composition JSON (§7.5) + валидация схемой.
+- [ ] 4 пресета: Bold Creator, Premium Editorial, Business Explainer, Product Motion.
+- [ ] Компоненты: Animated Captions, Active Word Highlight, Keyword Pop-up, Title Card,
+      Quote Card, Number Highlight, List, Comparison, CTA, Logo.
+- [ ] Word-level ASS-субтитры, кириллица, safe areas + overlay превью.
+
+## Stage 10 — Render queue и Export Center (Phase 1)
+
+- [ ] `RenderJob`, параллельный рендер с ограничением, прогресс, отмена.
+- [ ] Экспорт 1080×1920 MP4 H.264/AAC, метаданные экспорта (§9.3).
+- [ ] Export Center: скачивание, ZIP-архив, повторный рендер, чек-лист публикации.
+
+## Stage 11 — Product Ad Studio: товар и Product Truth Guard (Phase 2)
+
+- [ ] `Product`, `ProductAttribute`, `ProductClaim` + извлечение фактов (LLM adapter).
+- [ ] Product Truth Guard: статусы confirmed/user_confirmed/unsupported/rejected, привязка к источнику.
+- [ ] Неподтверждённые claims не попадают в сценарий автоматически.
+- [ ] Загрузка товарных фото/видео, права и согласия (`RightsConsent`).
+
+## Stage 12 — Ad Brief, концепции, storyboard (Phase 2)
+
+- [ ] Ad Brief (цель, аудитория, рынок, язык, тон, длительность, CTA, платформа, стиль).
+- [ ] 3–5 концепций + 3–5 hook-вариантов, структура Hook→Problem→Product→Benefits→Proof→CTA.
+- [ ] Storyboard/сцены, редактирование порядка/длительности/текста/материалов.
+- [ ] Запрет фиктивных отзывов от первого лица.
+
+## Stage 13 — Рекламные композиции и TTS (Phase 2)
+
+- [ ] Product Showcase, Feature Highlights, Motion Ad (MVP-типы); Creator Footage — при правах.
+- [ ] Оригинальное фото товара как защищённый foreground layer, без деформации.
+- [ ] TTS adapter (mock + реальный), озвучка, смена голоса.
+- [ ] Экспорт вертикального MP4, disclosure-напоминания.
+
+## Stage 14 — Usage Ledger, кредиты, биллинг (Phase 2–3)
+
+- [ ] `UsageLedger`: оценка → показ стоимости → резерв → списание факта → возврат при сбое.
+- [ ] Запрет unlimited-планов, лимиты длительности/рендеров, preview в низком разрешении.
+- [ ] Отключение дорогого провайдера администратором, себестоимость по проекту/клипу.
+
+## Stage 15 — Аналитика, наблюдаемость, приёмка (Phase 3+)
+
+- [ ] События продукта и метрики (§21), стоимость на минуту/клип/креатив.
+- [ ] Rate limiting, audit log, политика хранения и удаления.
+- [ ] E2E QA по критериям приёмки §20 + тест-матрица §20.4.
+- [ ] Чек-лист AI/commercial disclosure (`PolicySnapshot`).
+
+---
+
+## Правила работы на каждом этапе (ТЗ §24)
+
+1. Сначала описать план изменений.
+2. Не переписывать существующие модули без причины.
+3. Создавать миграции БД.
+4. Покрывать критичные функции тестами.
+5. Фиксировать API contracts.
+6. Добавлять обработку ошибок.
+7. Не хранить ключи в исходном коде.
+8. Не вызывать платные внешние API без test mode/лимита.
+9. Обновлять README и `.env.example`.
+10. Не объявлять задачу завершённой до успешного end-to-end теста.

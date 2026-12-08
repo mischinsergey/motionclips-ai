@@ -1,0 +1,10 @@
+# Нормализация переводов строк: в репозитории — LF, на диске — как удобно ОС.
+* text=auto eol=lf
+
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.webp binary
+*.mp4 binary
+*.docx binary
+*.zip binary
