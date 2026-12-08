@@ -36,6 +36,7 @@ from app.db.models.media import (
     MediaAsset,
     UploadSession,
 )
+from app.db.models.product import Product
 from app.db.models.project import Project
 from app.db.models.transcript import Transcript
 from app.services.audio import AudioExtractionError, extract_audio
@@ -45,6 +46,7 @@ from app.services.exports import render_clip_export
 from app.services.jobs import enqueue
 from app.services.media_rules import check_media, media_warnings
 from app.services.preview_render import PreviewRenderError
+from app.services.products import extract_facts
 from app.services.transcripts import save_transcript
 
 logger = logging.getLogger(__name__)
@@ -55,6 +57,7 @@ TASK_TRANSCRIBE = "media.transcribe"
 TASK_CLIP_ANALYSIS = "clip.analyze"
 TASK_PREVIEW_RENDER = "clip.preview_render"
 TASK_RENDER_EXPORT = "clip.render_export"
+TASK_EXTRACT_FACTS = "product.extract_facts"
 
 
 @dataclass(slots=True)
@@ -403,3 +406,19 @@ def render_export_task(ctx: JobContext) -> dict[str, Any]:
         )
     except PreviewRenderError as exc:
         raise JobError(exc.code, exc.message, exc.internal, retryable=False) from exc
+
+
+@task(TASK_EXTRACT_FACTS)
+def extract_product_facts(ctx: JobContext) -> dict[str, Any]:
+    """Извлекает атрибуты и утверждения из описания товара (ТЗ §14.3)."""
+    product_id = ctx.payload.get("product_id")
+    if not product_id:
+        raise JobError("invalid_payload", "This job is missing the product.", retryable=False)
+    product = ctx.session.get(Product, product_id)
+    if product is None or product.workspace_id != ctx.job.workspace_id:
+        raise JobError("product_not_found", "This product no longer exists.", retryable=False)
+
+    ctx.report(20, "Reading the product card")
+    result = extract_facts(ctx.session, product)
+    ctx.report(100, "Facts extracted")
+    return {"product_id": product.id, **result}

@@ -560,3 +560,56 @@ canvas, background, layers с таймингами и анимациями, temp
 ### `DELETE /exports/{export_id}` → `204`
 
 Удаляет файл из хранилища и запись.
+## Product Ad Studio
+
+### `POST /products` → `201`
+
+```json
+{
+  "workspace_id": "uuid",
+  "name": "Aurora Speaker",
+  "brand": "Aurora",
+  "category": "Audio",
+  "target_market": "DE",
+  "language": "en",
+  "description": "Material: anodized aluminium. Battery lasts 30 hours.",
+  "price": 129.0,
+  "currency": "EUR"
+}
+```
+
+### `GET /products?workspace_id=…`, `GET /products/{id}`, `PATCH /products/{id}`
+
+Стандартный CRUD с проверкой членства в рабочем пространстве.
+
+### `POST /products/{id}/extract-facts` → `202`
+
+Ставит задание `product.extract_facts`. Извлечённые атрибуты получают `unverified`,
+утверждения — `unsupported`: подтвердить их может только пользователь (ТЗ §14.3).
+
+### `GET /products/{id}/facts` → `200`
+
+Список `ProductAttribute`: `attribute_name`, `attribute_value`, `source_type`, `status`.
+
+### `GET /products/{id}/claims` → `200`
+
+```json
+{
+  "summary": {"total": 3, "usable": 0, "usable_ids": [], "blocked": 3, "by_status": {"unsupported": 3}},
+  "claims": [{"id": "uuid", "claim_text": "…", "status": "unsupported", "evidence_reference": null}]
+}
+```
+
+`usable` — утверждения со статусом `user_confirmed` или `confirmed`; только они могут попасть
+в рекламный сценарий.
+
+### `POST /products/{id}/claims/{claim_id}/confirm` → `200`
+
+```json
+{"status": "user_confirmed", "evidence": "https://example.com/spec", "note": "checked"}
+```
+
+Переходы: `unsupported → user_confirmed | rejected`, `user_confirmed → confirmed | rejected`,
+`confirmed → rejected`, `rejected → user_confirmed`. Прыжок из `unsupported` сразу в `confirmed`
+отклоняется (`409 claim_transition_not_allowed`), а `confirmed` без источника —
+`400 claim_evidence_required`.

@@ -12,6 +12,7 @@ from app.api.v1 import (
     exports,
     health,
     jobs,
+    products,
     projects,
     transcripts,
     workspaces,
@@ -28,3 +29,4 @@ api_router.include_router(jobs.router)
 api_router.include_router(transcripts.router)
 api_router.include_router(clips.router)
 api_router.include_router(exports.router)
+api_router.include_router(products.router)

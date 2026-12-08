@@ -5,6 +5,7 @@ from app.db.models.clip import ClipCandidate
 from app.db.models.export import ExportAsset
 from app.db.models.job import Job
 from app.db.models.media import MediaAsset, UploadPart, UploadSession
+from app.db.models.product import Product, ProductAttribute, ProductClaim
 from app.db.models.project import Project
 from app.db.models.transcript import Transcript, TranscriptSegment, TranscriptWord
 from app.db.models.user import User
@@ -16,6 +17,9 @@ __all__ = [
     "ExportAsset",
     "Job",
     "MediaAsset",
+    "Product",
+    "ProductAttribute",
+    "ProductClaim",
     "Project",
     "Transcript",
     "TranscriptSegment",
