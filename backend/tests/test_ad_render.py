@@ -6,7 +6,7 @@ import pytest
 
 from app.adapters.tts import MockTts, estimate_duration_ms, get_tts_provider
 from app.worker.runner import run_once
-from tests.conftest import auth_headers, find_binary, register_user
+from tests.conftest import auth_headers, find_binary, register_user, upload_asset
 
 needs_ffmpeg = pytest.mark.skipif(not find_binary("ffmpeg"), reason="FFmpeg is not available")
 
@@ -132,3 +132,86 @@ def test_ad_exports_are_isolated(client):
         client.get(f"/api/v1/products/{product['id']}/exports", headers=other_headers).status_code
         == 404
     )
+
+
+@needs_ffmpeg
+def test_ad_uses_product_image_without_deformation(client, tmp_path):
+    import subprocess
+
+    from tests.conftest import find_binary
+
+    ffmpeg = find_binary("ffmpeg")
+    image = tmp_path / "product.png"
+    subprocess.run(  # noqa: S603
+        [
+            ffmpeg,
+            "-y",
+            "-v",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=c=0xF97316:s=400x300",
+            "-frames:v",
+            "1",
+            str(image),
+        ],
+        check=True,
+        capture_output=True,
+    )
+
+    data = register_user(client, email="admedia@example.com")
+    headers = auth_headers(data["tokens"])
+    workspace = client.get("/api/v1/workspaces", headers=headers).json()[0]
+    asset = upload_asset(
+        client,
+        headers,
+        workspace["id"],
+        data=image.read_bytes(),
+        filename="product.png",
+        mime_type="image/png",
+        asset_type="image",
+    )
+    assert asset.status_code == 200, asset.text
+    asset_id = asset.json()["id"]
+
+    product = client.post(
+        "/api/v1/products",
+        headers=headers,
+        json={"workspace_id": workspace["id"], "name": "Pictured", "description": DESCRIPTION},
+    ).json()
+    attached = client.post(
+        f"/api/v1/products/{product['id']}/images",
+        params={"asset_id": asset_id},
+        headers=headers,
+    )
+    assert attached.status_code == 200, attached.text
+    assert attached.json()["image_asset_ids"] == [asset_id]
+
+    client.post(f"/api/v1/products/{product['id']}/extract-facts", headers=headers)
+    assert run_once() is True
+    claims = client.get(f"/api/v1/products/{product['id']}/claims", headers=headers).json()[
+        "claims"
+    ]
+    client.post(
+        f"/api/v1/products/{product['id']}/claims/{claims[0]['id']}/confirm",
+        headers=headers,
+        json={"status": "user_confirmed"},
+    )
+    brief = client.post(
+        f"/api/v1/products/{product['id']}/ad-briefs",
+        headers=headers,
+        json={"duration_seconds": 10},
+    ).json()
+    concept = client.post(
+        f"/api/v1/products/{product['id']}/ad-briefs/{brief['id']}/generate-concepts",
+        headers=headers,
+    ).json()[0]
+    client.post(f"/api/v1/ad-concepts/{concept['id']}/generate-storyboard", headers=headers)
+
+    started = client.post(f"/api/v1/ad-concepts/{concept['id']}/render", headers=headers)
+    assert run_once() is True
+    finished = client.get(f"/api/v1/jobs/{started.json()['id']}", headers=headers).json()
+    assert finished["status"] == "succeeded", finished
+    assert finished["result"]["width"] == 1080
+    assert finished["result"]["height"] == 1920

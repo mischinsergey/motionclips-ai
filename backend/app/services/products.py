@@ -8,7 +8,7 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.core.errors import NotFoundError
+from app.core.errors import AppError, NotFoundError
 from app.db.models.product import (
     ATTRIBUTE_UNVERIFIED,
     CLAIM_UNSUPPORTED,
@@ -201,3 +201,26 @@ def extract_facts(session: Session, product: Product) -> dict[str, int]:
 
     session.commit()
     return {"attributes_created": attributes_created, "claims_created": claims_created}
+
+
+def attach_image(session: Session, user: User, product_id: str, asset_id: str) -> Product:
+    """Привязывает оригинальное изображение товара (ТЗ §6.2: защищённый слой)."""
+    from app.db.models.media import MediaAsset
+
+    product = get_product(session, user, product_id)
+    asset = session.get(MediaAsset, asset_id)
+    if asset is None or asset.workspace_id != product.workspace_id:
+        raise NotFoundError("asset")
+    if asset.asset_type not in {"image", "logo"}:
+        raise AppError(
+            code="unsupported_asset_type",
+            message="Attach an image of the product, not another file type.",
+            status_code=400,
+        )
+    ids = list(product.image_asset_ids or [])
+    if asset.id not in ids:
+        ids.append(asset.id)
+    product.image_asset_ids = ids
+    session.commit()
+    session.refresh(product)
+    return product

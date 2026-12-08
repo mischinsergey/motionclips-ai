@@ -65,6 +65,7 @@ def render_ad(
     tts: TtsProvider,
     storage: Storage,
     storage_key: str,
+    product_image: Path | None = None,
     progress=None,
 ) -> dict[str, Any]:
     report = progress or (lambda *_args, **_kwargs: None)

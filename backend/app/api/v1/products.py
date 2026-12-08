@@ -55,6 +55,7 @@ class ProductOut(APIModel):
     description: str
     price: float | None
     currency: str | None
+    image_asset_ids: list[str]
     created_at: Any
 
 
@@ -100,6 +101,7 @@ def _product_out(product: Product) -> ProductOut:
         description=product.description,
         price=product.price,
         currency=product.currency,
+        image_asset_ids=product.image_asset_ids or [],
         created_at=product.created_at,
     )
 
@@ -221,3 +223,10 @@ def confirm_claim(
     session.commit()
     session.refresh(claim)
     return _claim_out(claim)
+
+
+@router.post("/{product_id}/images", response_model=ProductOut, summary="Привязать фото товара")
+def attach_image(
+    product_id: str, asset_id: str, user: CurrentUser, session: SessionDep
+) -> ProductOut:
+    return _product_out(products_service.attach_image(session, user, product_id, asset_id))

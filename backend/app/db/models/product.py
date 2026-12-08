@@ -41,6 +41,8 @@ class Product(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     target_market: Mapped[str | None] = mapped_column(String(64))
     language: Mapped[str] = mapped_column(String(8), default="en", nullable=False)
     description: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    # Оригинальные изображения товара: используются как защищённый слой, без деформации.
+    image_asset_ids: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
     price: Mapped[float | None] = mapped_column(Float)
     currency: Mapped[str | None] = mapped_column(String(8))
 
