@@ -1,10 +1,11 @@
 "use client";
 
-import { Clapperboard, Loader2, Sparkles } from "lucide-react";
+import { Clapperboard, Loader2, Pencil, Save, Sparkles } from "lucide-react";
 import { useState } from "react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Textarea } from "@/components/ui/input";
 import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { api } from "@/lib/client";
 import { formatDuration } from "@/lib/cn";
@@ -18,6 +19,8 @@ export function AdCycle({ productId, usableClaims }: { productId: string; usable
   const [boards, setBoards] = useState<Record<string, Storyboard>>({});
   const [rendered, setRendered] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState<string | null>(null);
+  const [editing, setEditing] = useState<string | null>(null);
+  const [draft, setDraft] = useState("");
   const [error, setError] = useState<string | null>(null);
 
   async function buildConcepts() {
@@ -43,6 +46,21 @@ export function AdCycle({ productId, usableClaims }: { productId: string; usable
     try {
       const board = await api.ads.storyboard(concept.id);
       setBoards((current) => ({ ...current, [concept.id]: board }));
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : t("error.generic"));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function saveScript(concept: AdConcept) {
+    setBusy(`save-${concept.id}`);
+    try {
+      const updated = await api.ads.updateConcept(concept.id, { script: draft });
+      setConcepts((current) =>
+        current.map((item) => (item.id === updated.id ? updated : item)),
+      );
+      setEditing(null);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : t("error.generic"));
     } finally {

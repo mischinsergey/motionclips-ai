@@ -128,6 +128,8 @@ export const api = {
       }),
     storyboard: (conceptId: string) =>
       request<Storyboard>(`/ad-concepts/${conceptId}/generate-storyboard`, { method: "POST" }),
+    updateConcept: (conceptId: string, payload: Record<string, unknown>) =>
+      request<AdConcept>(`/ad-concepts/${conceptId}`, { method: "PATCH", body: payload }),
     render: (conceptId: string) =>
       request<Job>(`/ad-concepts/${conceptId}/render`, { method: "POST" }),
   },  usage: {

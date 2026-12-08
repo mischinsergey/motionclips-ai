@@ -41,7 +41,7 @@
 | Показ extracted facts и claims | готово | `GET /products/{id}/facts`, `/claims` |
 | Неподтверждённые claims не попадают в сценарий | готово | `tests/test_products.py`, `tests/test_ads.py` |
 | Несколько концепций | готово | `tests/test_ads.py::test_concepts_use_only_confirmed_claims` |
-| Редактирование сценария | **частично** | `PATCH /ad-concepts/{id}` с тестами; в интерфейсе пока только чтение |
+| Редактирование сценария | готово | `PATCH /ad-concepts/{id}` с тестами и поле правки в карточке концепции |
 | Storyboard | готово | `tests/test_ads.py::test_storyboard_matches_brief_duration` |
 | Минимум 3 типа рекламной композиции | **частично** | три типа концепций, но одна визуальная композиция |
 | Товар не искажается | готово | фото как защищённый слой, `force_original_aspect_ratio=decrease` |
