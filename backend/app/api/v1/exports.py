@@ -231,3 +231,17 @@ def delete_export(
     export = _authorized_export(session, user, export_id)
     exports_service.delete_export(session, export, storage)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post(
+    "/projects/{project_id}/exports/zip",
+    response_model=ExportOut,
+    status_code=status.HTTP_201_CREATED,
+    summary="Собрать ZIP со всеми экспортами проекта",
+)
+def export_zip(
+    project_id: str, user: CurrentUser, session: SessionDep, storage: StorageDep
+) -> ExportOut:
+    project = get_project_for_user(session, user, project_id)
+    record = exports_service.build_project_zip(session, project=project, storage=storage)
+    return _to_out(record)

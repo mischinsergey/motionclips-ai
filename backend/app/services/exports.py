@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 
 from app.adapters.storage.base import Storage, StorageError
 from app.core.config import settings
+from app.core.errors import AppError
 from app.core.security import utcnow
 from app.db.models.clip import CLIP_ACCEPTED, ClipCandidate
 from app.db.models.export import EXPORT_READY, ExportAsset
@@ -216,3 +217,78 @@ def delete_export(session: Session, export: ExportAsset, storage: Storage) -> No
         storage.delete(export.storage_key)
     session.delete(export)
     session.commit()
+
+
+def build_project_zip(
+    session: Session,
+    *,
+    project: Project,
+    storage: Storage,
+) -> ExportAsset:
+    """Собирает ZIP со всеми готовыми экспортами проекта (ТЗ §4.7).
+
+    Архив регистрируется как обычный экспорт, поэтому скачивание и Range работают
+    через уже существующие эндпоинты Export Center.
+    """
+    import zipfile
+
+    exports = [item for item in list_exports(session, project.id) if item.storage_key]
+    if not exports:
+        raise AppError(
+            code="no_exports",
+            message="Render at least one clip before downloading the archive.",
+            status_code=422,
+        )
+
+    work_dir = Path(tempfile.mkdtemp(prefix="motionclips-zip-"))
+    try:
+        archive = work_dir / "exports.zip"
+        included = 0
+        with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_STORED) as handle:
+            for index, export in enumerate(exports, start=1):
+                try:
+                    path = storage.local_path(export.storage_key)
+                except StorageError:
+                    continue
+                safe_title = (
+                    "".join(
+                        char if char.isalnum() or char in " -_" else "_"
+                        for char in (export.title or "clip")
+                    )[:60].strip()
+                    or "clip"
+                )
+                handle.write(path, arcname=f"{index:02d}_{safe_title}.mp4")
+                included += 1
+
+        if included == 0:
+            raise AppError(
+                code="no_exports",
+                message="The export files are no longer available.",
+                status_code=422,
+            )
+
+        key = f"{project.workspace_id}/exports/{project.id}/archive-{int(utcnow().timestamp())}.zip"
+        storage.put_file(archive, key)
+
+        record = ExportAsset(
+            project_id=project.id,
+            workspace_id=project.workspace_id,
+            storage_key=key,
+            file_size=archive.stat().st_size,
+            duration_ms=sum(item.duration_ms for item in exports),
+            width=exports[0].width,
+            height=exports[0].height,
+            codec="zip",
+            status=EXPORT_READY,
+            title=f"{project.title} — {included} clip(s)",
+            template_id="project_archive",
+            template_version=1,
+            render_settings={"items": included, "format": "zip"},
+            composition_json={},
+        )
+        session.add(record)
+        session.commit()
+        session.refresh(record)
+        return record
+    finally:
+        shutil.rmtree(work_dir, ignore_errors=True)

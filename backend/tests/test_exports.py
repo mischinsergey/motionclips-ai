@@ -118,3 +118,39 @@ def test_unknown_export_is_not_found(client, export_setup):
     headers, _workspace, _project, _clip = export_setup
     assert client.post("/api/v1/exports/unknown/download-url", headers=headers).status_code == 404
     assert client.get("/api/v1/exports/unknown/content?token=x").status_code == 401
+
+
+@needs_ffmpeg
+def test_zip_archive_contains_rendered_clips(client, export_setup):
+    headers, _workspace, project, clip = export_setup
+    client.post(f"/api/v1/clip-candidates/{clip['id']}/render", headers=headers)
+    assert run_once() is True
+
+    archive = client.post(f"/api/v1/projects/{project['id']}/exports/zip", headers=headers)
+    assert archive.status_code == 201, archive.text
+    body = archive.json()
+    assert body["codec"] == "zip"
+    assert body["file_size"] > 0
+    assert body["render_settings"]["items"] == 1
+
+    granted = client.post(f"/api/v1/exports/{body['id']}/download-url", headers=headers)
+    assert granted.status_code == 200
+    downloaded = client.get(granted.json()["url"])
+    assert downloaded.status_code == 200
+    assert downloaded.content[:2] == b"PK", "скачивается настоящий ZIP"
+
+    import io
+    import zipfile
+
+    with zipfile.ZipFile(io.BytesIO(downloaded.content)) as handle:
+        names = handle.namelist()
+    assert len(names) == 1
+    assert names[0].endswith(".mp4")
+
+
+@needs_ffmpeg
+def test_zip_requires_exports(client, export_setup):
+    headers, _workspace, project, _clip = export_setup
+    response = client.post(f"/api/v1/projects/{project['id']}/exports/zip", headers=headers)
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "no_exports"
