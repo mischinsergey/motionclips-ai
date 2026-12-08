@@ -193,3 +193,15 @@ export interface AssetAccess {
   url: string;
   expires_at: string;
 }
+export interface MotionPreset {
+  id: string;
+  name: string;
+  font: string;
+  font_size: number;
+  bold: boolean;
+  uppercase: boolean;
+  primary: string;
+  accent: string;
+  outline: number;
+  animation: string;
+}

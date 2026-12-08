@@ -9,7 +9,7 @@ import { api } from "@/lib/client";
 import { useI18n } from "@/lib/i18n";
 import { streamJobProgress } from "@/lib/sse";
 import { readTokens } from "@/lib/storage";
-import type { ClipCandidate } from "@/lib/types";
+import type { ClipCandidate, MotionPreset } from "@/lib/types";
 
 const MODES = [
   { value: "center", key: "preview.mode.center" },

@@ -143,6 +143,8 @@ const en: Dictionary = {
   "preview.offset": "Horizontal position",
   "preview.failed": "Preview failed",
   "preview.vertical": "Vertical 9:16 preview",
+  "preview.preset": "Style",
+  "preview.captions": "Captions",
 };
 
 const ru: Dictionary = {
@@ -280,6 +282,8 @@ const ru: Dictionary = {
   "preview.offset": "Положение по горизонтали",
   "preview.failed": "Превью не удалось",
   "preview.vertical": "Вертикальное превью 9:16",
+  "preview.preset": "Стиль",
+  "preview.captions": "Субтитры",
 };
 
 const DICTIONARIES: Record<Locale, Dictionary> = { en, ru };

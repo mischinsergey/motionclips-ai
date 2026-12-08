@@ -87,12 +87,18 @@ def build_command(
     end_ms: int,
     has_audio: bool,
     binary: str,
+    captions_file: str | None = None,
 ) -> list[str]:
     crop = plan.crop
     target_w, target_h = preview_size()
     expression = build_crop_expression(plan.keyframes)
     crop_filter = f"crop={crop.width}:{crop.height}:x='{expression}':y={crop.y}"
     scale_filter = f"scale={target_w}:{target_h}:flags=lanczos,setsar=1"
+    filters = [crop_filter, scale_filter]
+    if captions_file:
+        # Имя файла вместо полного пути: FFmpeg на Windows ломается на «C:» в фильтре,
+        # поэтому процесс запускается с рабочим каталогом, где лежит ASS.
+        filters.append(f"ass={captions_file}")
 
     command = [
         binary,
@@ -106,7 +112,7 @@ def build_command(
         "-i",
         str(source),
         "-vf",
-        f"{crop_filter},{scale_filter}",
+        ",".join(filters),
         "-c:v",
         "libx264",
         "-preset",
@@ -175,6 +181,7 @@ def render_preview(
     start_ms: int,
     end_ms: int,
     has_audio: bool = True,
+    captions_path: Path | None = None,
 ) -> Path:
     binary = shutil.which(settings.ffmpeg_binary)
     if binary is None:
@@ -204,6 +211,7 @@ def render_preview(
         end_ms=end_ms,
         has_audio=has_audio,
         binary=binary,
+        captions_file=captions_path.name if captions_path else None,
     )
     try:
         completed = subprocess.run(  # noqa: S603 - список аргументов, без shell
@@ -211,6 +219,7 @@ def render_preview(
             capture_output=True,
             timeout=TIMEOUT_SECONDS,
             check=False,
+            cwd=str(captions_path.parent) if captions_path else None,
         )
     except subprocess.TimeoutExpired as exc:
         raise PreviewRenderError(

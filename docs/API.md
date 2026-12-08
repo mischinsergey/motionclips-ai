@@ -504,3 +504,24 @@ data: {}
 Все ресурсы проверяются на членство в рабочем пространстве. Чужой проект, Brand Kit или
 пространство возвращают `404 not_found`, а не `403` — сервис не подтверждает существование
 чужих объектов.
+## Motion Design
+
+### `GET /motion/presets` → `200`
+
+Визуальные пресеты как данные: `id`, `name`, `font`, `font_size`, `bold`, `uppercase`,
+`primary`, `accent`, `outline`, `animation`. Клиент не хардкодит палитру.
+
+### Параметры превью с графикой
+
+`POST /clip-candidates/{clip_id}/preview` дополнительно принимает:
+
+```json
+{"motion_preset": "bold_creator", "captions": true}
+```
+
+`motion_preset` сохраняется в клипе; если не задан — берётся из Brand Kit проекта.
+`ClipOut` отдаёт `motion_preset`, `captions_enabled` и `composition` (структура §7.5:
+canvas, background, layers с таймингами и анимациями, template_id/version).
+
+Результат задания содержит `motion_preset`, `captions`, `caption_lines`, а `reframe.warnings`
+может включать `outside_safe_area`, если текстовый блок попал в интерфейсную зону.

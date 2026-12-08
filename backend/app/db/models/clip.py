@@ -87,6 +87,11 @@ class ClipCandidate(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     preview_rendered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     reframe_json: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
 
+    # --- Motion Design (Stage 9) ---
+    motion_preset: Mapped[str] = mapped_column(String(32), default="", nullable=False)
+    captions_enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    composition_json: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+
     def __repr__(self) -> str:
         return (
             f"<ClipCandidate {self.id} {self.start_ms}-{self.end_ms} score={self.editorial_score}>"

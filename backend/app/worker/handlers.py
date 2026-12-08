@@ -367,7 +367,6 @@ def render_clip_preview_task(ctx: JobContext) -> dict[str, Any]:
             ctx.session,
             clip=clip,
             storage=ctx.storage,
-            probe=ctx.probe,
             progress=ctx.report,
         )
     except PreviewRenderError as exc:

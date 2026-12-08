@@ -25,6 +25,7 @@ from app.services import asset_stream
 from app.services import clips as clips_service
 from app.services import jobs as jobs_service
 from app.services.clips import get_project_for_user
+from app.services.motion import list_presets
 from app.services.transcripts import latest_transcript
 from app.worker.handlers import TASK_CLIP_ANALYSIS, TASK_PREVIEW_RENDER
 
@@ -63,6 +64,9 @@ def _to_out(clip: ClipCandidate) -> ClipOut:
         preview_error=clip.preview_error,
         preview_rendered_at=clip.preview_rendered_at,
         reframe=clip.reframe_json or {},
+        motion_preset=clip.motion_preset,
+        captions_enabled=clip.captions_enabled,
+        composition=clip.composition_json or {},
         created_at=clip.created_at,
     )
 
@@ -192,6 +196,10 @@ def request_preview(
         clip.crop_mode = body.crop_mode
     if body.crop_offset is not None:
         clip.crop_offset = body.crop_offset
+    if body.motion_preset is not None:
+        clip.motion_preset = body.motion_preset
+    if body.captions is not None:
+        clip.captions_enabled = body.captions
     clip.preview_status = "rendering"
     clip.preview_error = None
     session.commit()
@@ -276,3 +284,12 @@ def stream_preview(
             **asset_stream.range_headers(start, end, size),
         },
     )
+
+
+@router.get(
+    "/motion/presets",
+    summary="Доступные визуальные пресеты",
+)
+def motion_presets(user: CurrentUser) -> list[dict[str, object]]:
+    """Пресеты — данные: интерфейс показывает их без хардкода палитры на клиенте."""
+    return list_presets()

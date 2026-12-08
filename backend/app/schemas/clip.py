@@ -44,16 +44,21 @@ class ClipOut(APIModel):
     preview_error: str | None
     preview_rendered_at: datetime | None
     reframe: dict[str, Any]
+    motion_preset: str
+    captions_enabled: bool
+    composition: dict[str, Any]
     created_at: datetime
 
 
 class PreviewRequest(APIModel):
-    """Параметры рендера превью: режим кадрирования и ручное положение окна."""
+    """Параметры рендера превью: кадрирование, motion-пресет и субтитры."""
 
     crop_mode: Annotated[str, StringConstraints(pattern="^(center|manual|face_follow)$")] | None = (
         None
     )
     crop_offset: float | None = Field(default=None, ge=0.0, le=1.0)
+    motion_preset: Annotated[str, StringConstraints(max_length=32)] | None = None
+    captions: bool | None = None
 
 
 class PreviewUrlOut(APIModel):

@@ -6,6 +6,7 @@ import type {
   ClipCandidate,
   Job,
   JobProgress,
+  MotionPreset,
   Project,
   Segment,
   TokenPair,
@@ -18,6 +19,9 @@ import type {
 export { ApiError, uploadPart };
 
 export const api = {
+  motion: {
+    presets: () => request<MotionPreset[]>("/motion/presets"),
+  },
   auth: {
     login: (email: string, password: string) =>
       request<TokenPair>("/auth/login", { method: "POST", body: { email, password }, token: null }),
