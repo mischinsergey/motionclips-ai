@@ -16,6 +16,7 @@ from app.api.v1 import (
     products,
     projects,
     transcripts,
+    usage,
     workspaces,
 )
 
@@ -32,3 +33,4 @@ api_router.include_router(clips.router)
 api_router.include_router(exports.router)
 api_router.include_router(products.router)
 api_router.include_router(ads.router)
+api_router.include_router(usage.router)

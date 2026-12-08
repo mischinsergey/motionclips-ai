@@ -122,6 +122,8 @@ class Settings(BaseSettings):
     # --- Биллинг (ADR-006) ---
     billing_provider: str = "none"
     usage_reserve_mode: Literal["strict", "soft"] = "strict"
+    # Стартовый баланс нового рабочего пространства (ТЗ §16.1: без unlimited-планов).
+    credits_default_balance: int = 1000
 
     # --- Импорт карточки товара (ADR-007) ---
     product_url_import_enabled: bool = False

@@ -5,6 +5,7 @@ from __future__ import annotations
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.config import settings
 from app.core.errors import NotFoundError
 from app.db.models.user import User
 from app.db.models.workspace import ROLE_OWNER, Workspace, WorkspaceMember
@@ -12,7 +13,11 @@ from app.services.access import require_owner, require_workspace
 
 
 def create_workspace(session: Session, user: User, name: str) -> Workspace:
-    workspace = Workspace(owner_user_id=user.id, name=name.strip())
+    workspace = Workspace(
+        owner_user_id=user.id,
+        name=name.strip(),
+        credit_balance=settings.credits_default_balance,
+    )
     session.add(workspace)
     session.flush()
     session.add(WorkspaceMember(workspace_id=workspace.id, user_id=user.id, role=ROLE_OWNER))

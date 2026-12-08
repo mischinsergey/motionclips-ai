@@ -19,6 +19,8 @@ class Workspace(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         String(36), ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False
     )
     name: Mapped[str] = mapped_column(String(160), nullable=False)
+    # Кредиты рабочего пространства (ТЗ §11.3, §16.1).
+    credit_balance: Mapped[int] = mapped_column(default=1000, nullable=False)
 
     members: Mapped[list[WorkspaceMember]] = relationship(
         back_populates="workspace", cascade="all, delete-orphan", lazy="selectin"

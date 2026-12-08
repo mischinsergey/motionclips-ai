@@ -1,0 +1,154 @@
+"""Кредиты: оценка, резерв при постановке, списание и возврат."""
+
+from __future__ import annotations
+
+from app.core.errors import AppError
+from app.db.models.usage import LEDGER_CHARGED, LEDGER_REFUNDED, LEDGER_RESERVED
+from app.db.session import SessionLocal
+from app.services import usage as usage_service
+from app.worker.runner import run_once
+from tests.conftest import auth_headers, register_user
+
+
+def _setup(client, email: str = "credits@example.com"):
+    data = register_user(client, email=email)
+    headers = auth_headers(data["tokens"])
+    workspace = client.get("/api/v1/workspaces", headers=headers).json()[0]
+    return headers, workspace
+
+
+def test_estimate_table_covers_known_operations():
+    assert usage_service.estimate_credits("media.transcribe") == 10
+    assert usage_service.estimate_credits("clip.render_export") == 12
+    assert usage_service.estimate_credits("media.probe_asset") == 0
+    assert usage_service.estimate_credits("unknown.task") == 1
+
+
+def test_enqueue_reserves_credits(client):
+    headers, workspace = _setup(client)
+    before = client.get(
+        "/api/v1/usage", params={"workspace_id": workspace["id"]}, headers=headers
+    ).json()
+    assert before["balance"] == 1000
+    assert before["reserved"] == 0
+
+    project = client.post(
+        "/api/v1/projects",
+        headers=headers,
+        json={"workspace_id": workspace["id"], "workflow_type": "repurpose", "title": "C"},
+    ).json()
+    from app.db.session import SessionLocal as Local
+    from app.services import jobs as jobs_service
+
+    db = Local()
+    try:
+        jobs_service.enqueue(
+            db, workspace_id=workspace["id"], project_id=project["id"], task_type="clip.analyze"
+        )
+    finally:
+        db.close()
+
+    after = client.get(
+        "/api/v1/usage", params={"workspace_id": workspace["id"]}, headers=headers
+    ).json()
+    assert after["reserved"] == 6
+    assert after["available"] == 994
+    assert after["recent"][0]["status"] == LEDGER_RESERVED
+    assert after["recent"][0]["operation"] == "clip.analyze"
+
+
+def test_successful_job_is_charged(client):
+    headers, workspace = _setup(client, email="charged@example.com")
+    product = client.post(
+        "/api/v1/products",
+        headers=headers,
+        json={"workspace_id": workspace["id"], "name": "Charged", "description": "Battery: 20h."},
+    ).json()
+
+    started = client.post(f"/api/v1/products/{product['id']}/extract-facts", headers=headers)
+    assert started.status_code == 202
+    job_id = started.json()["id"]
+
+    assert run_once() is True
+    finished = client.get(f"/api/v1/jobs/{job_id}", headers=headers).json()
+    assert finished["status"] == "succeeded"
+
+    usage = client.get(
+        "/api/v1/usage", params={"workspace_id": workspace["id"]}, headers=headers
+    ).json()
+    assert usage["reserved"] == 0
+    assert usage["charged_total"] == 3
+    entry = next(item for item in usage["recent"] if item["job_id"] == job_id)
+    assert entry["status"] == LEDGER_CHARGED
+    assert entry["charged"] == 3
+
+
+def test_failed_job_is_refunded(client):
+    headers, workspace = _setup(client, email="refund@example.com")
+
+    db = SessionLocal()
+    try:
+        from app.services import jobs as jobs_service
+
+        job = jobs_service.enqueue(
+            db,
+            workspace_id=workspace["id"],
+            task_type="clip.render_export",
+            payload={},
+            max_attempts=1,
+        )
+        job_id = job.id
+    finally:
+        db.close()
+
+    assert run_once() is True
+
+    usage = client.get(
+        "/api/v1/usage", params={"workspace_id": workspace["id"]}, headers=headers
+    ).json()
+    assert usage["reserved"] == 0
+    assert usage["charged_total"] == 0
+    entry = next(item for item in usage["recent"] if item["job_id"] == job_id)
+    assert entry["status"] == LEDGER_REFUNDED
+    assert entry["reserved"] == 12
+
+
+def test_insufficient_credits_block_the_job(client):
+    headers, workspace = _setup(client, email="broke@example.com")
+
+    db = SessionLocal()
+    try:
+        from app.db.models.workspace import Workspace
+
+        row = db.get(Workspace, workspace["id"])
+        row.credit_balance = 3
+        db.commit()
+
+        from app.services import jobs as jobs_service
+
+        try:
+            jobs_service.enqueue(db, workspace_id=workspace["id"], task_type="clip.render_export")
+        except AppError as error:
+            assert error.code == "insufficient_credits"
+            assert error.status_code == 402
+        else:  # pragma: no cover - не должно случиться
+            raise AssertionError("job should have been rejected")
+    finally:
+        db.close()
+
+    usage = client.get(
+        "/api/v1/usage", params={"workspace_id": workspace["id"]}, headers=headers
+    ).json()
+    assert usage["reserved"] == 0
+
+
+def test_usage_is_isolated_between_workspaces(client):
+    _headers, workspace = _setup(client, email="owner-u@example.com")
+    other = register_user(client, email="intruder-u@example.com")
+    other_headers = auth_headers(other["tokens"])
+    assert (
+        client.get(
+            "/api/v1/usage", params={"workspace_id": workspace["id"]}, headers=other_headers
+        ).status_code
+        == 404
+    )

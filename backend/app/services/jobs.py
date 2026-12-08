@@ -23,6 +23,8 @@ from app.db.models.job import (
     Job,
 )
 from app.db.models.user import User
+from app.db.models.workspace import Workspace
+from app.services import usage as usage_service
 from app.services.access import require_workspace
 
 
@@ -61,6 +63,17 @@ def enqueue(
     )
     session.add(job)
     try:
+        session.flush()
+        # ТЗ §11.3: кредиты резервируются до запуска операции, а не после.
+        workspace = session.get(Workspace, workspace_id)
+        if workspace is not None and settings.usage_reserve_mode == "strict":
+            usage_service.reserve(
+                session,
+                workspace=workspace,
+                task_type=task_type,
+                project_id=project_id,
+                job_id=job.id,
+            )
         session.commit()
     except IntegrityError:
         # Гонка двух одинаковых запросов: побеждает первый, второй получает его задание.

@@ -23,6 +23,7 @@ from app.adapters.storage import get_storage
 from app.core.config import settings
 from app.core.logging import configure_logging
 from app.db.session import SessionLocal
+from app.services import usage as usage_service
 from app.worker.handlers import JobContext, describe_failure, get_handler
 
 logger = logging.getLogger(__name__)
@@ -64,9 +65,14 @@ def _process(session: Session, job, worker_id: str, queue) -> bool:
         code, user_message, internal, retryable = describe_failure(exc)
         logger.warning("job %s failed: %s", job.id, code, exc_info=True)
         queue.fail(session, job, code, user_message, internal=internal, retryable=retryable)
+        session.refresh(job)
+        if job.status in {"failed", "cancelled"}:
+            # Операция не выполнена — резерв возвращается на баланс (ТЗ §11.3).
+            usage_service.refund(session, usage_service.find_reservation(session, job.id))
         return True
 
     queue.complete(session, job, result)
+    usage_service.charge(session, usage_service.find_reservation(session, job.id))
     logger.info("job %s finished", job.id)
     return True
 
