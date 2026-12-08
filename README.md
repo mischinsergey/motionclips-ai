@@ -23,7 +23,7 @@
 | Stage 8 | Auto Reframe: окно 9:16, путь лица, вертикальный превью-рендер | готов |
 | Stage 9 | Motion Design Engine: композиция JSON, 4 пресета, ASS-субтитры, safe areas | готов |
 | Stage 10 | Рендер 1080×1920, Export Center (API и UI), пакетный рендер, ZIP | готов |
-| Stage 11 | Product Ad Studio: товар, извлечение фактов, Product Truth Guard | частично (без медиа и UI) |
+| Stage 11 | Product Ad Studio: товар, факты, Truth Guard и экран Products | частично (без медиа) |
 | Stage 12 | Ad Brief, 3 концепции, storyboard с допуском только подтверждённых фактов | частично |
 | Stage 13 | Рекламный ролик из storyboard, TTS (mock и Windows SAPI), экспорт 9:16 | частично |
 | Stage 14 | Usage Ledger и экран Billing: резерв, списание, возврат при сбое | частично (без платежей) |

@@ -2,6 +2,10 @@ import { ApiError, request, uploadPart } from "./api";
 import type {
   ExportRecord,
   UsageSummary,
+  ClaimDigest,
+  Product,
+  ProductAttribute,
+  ProductClaim,
   Asset,
   AssetAccess,
   BrandKit,
@@ -116,6 +120,20 @@ export const api = {
   usage: {
     get: (workspaceId: string) =>
       request<UsageSummary>(`/usage?workspace_id=${encodeURIComponent(workspaceId)}`),
+  },  products: {
+    list: (workspaceId: string) =>
+      request<Product[]>(`/products?workspace_id=${encodeURIComponent(workspaceId)}`),
+    create: (workspaceId: string, payload: Record<string, unknown>) =>
+      request<Product>("/products", { method: "POST", body: { workspace_id: workspaceId, ...payload } }),
+    facts: (productId: string) => request<ProductAttribute[]>(`/products/${productId}/facts`),
+    claims: (productId: string) => request<ClaimDigest>(`/products/${productId}/claims`),
+    confirm: (productId: string, claimId: string, payload: Record<string, unknown>) =>
+      request<ProductClaim>(`/products/${productId}/claims/${claimId}/confirm`, {
+        method: "POST",
+        body: payload,
+      }),
+    extractFacts: (productId: string) =>
+      request<Job>(`/products/${productId}/extract-facts`, { method: "POST" }),
   },  exports: {
     list: (projectId: string) =>
       request<ExportRecord[]>(`/projects/${projectId}/exports`),

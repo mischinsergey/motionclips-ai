@@ -12,6 +12,7 @@ import { useI18n } from "@/lib/i18n";
 
 const NAV = [
   { href: "/dashboard", key: "nav.projects", enabled: true },
+  { href: "/products", key: "nav.products", enabled: true },
   { href: "/brand-kit", key: "nav.brandKit", enabled: true },
   { href: "/media", key: "nav.media", enabled: true },
   { href: "/billing", key: "nav.billing", enabled: true },
