@@ -117,6 +117,8 @@
 - [x] Промпт и JSON Schema для кандидатов (§5.5); версия промпта сохраняется в каждом кандидате.
 - [x] LLM-адаптер: `mock` (детерминированный анализатор) и `openai_compatible` (OpenAI,
       OpenRouter, LM Studio, Ollama `/v1`) с предохранителем `PROVIDER_LIVE_MODE`.
+      Подключён DeepSeek `deepseek-chat` (ADR-015); тесты принудительно работают на `mock`,
+      чтобы не тратить деньги.
 - [x] Поиск по типам (story/tip/opinion/fact/list/comparison/qa/instruction/lesson/case),
       пользовательские инструкции свободным текстом.
 - [x] `editorial_score` + обязательное `score_explanation` + `warnings`; в API и UI это

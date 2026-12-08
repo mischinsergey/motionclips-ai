@@ -144,11 +144,13 @@ def main() -> int:
         check(first["prompt_version"] == "clip-analysis-v1", "prompt version recorded")
         check(bool(first["transcript_snapshot"]), "fragment text stored")
         check(bool(first["explanation"]), "score explanation present")
+        # Живая модель не обязана попадать в диапазон байт-в-байт: сервис допускает
+        # отклонение в 20%, поэтому smoke проверяет тот же допуск.
+        lower = int(SHORT_RANGE["clip_length_min_ms"] * 0.8)
+        upper = int(SHORT_RANGE["clip_length_max_ms"] * 1.2)
         check(
-            SHORT_RANGE["clip_length_min_ms"]
-            <= first["duration_ms"]
-            <= SHORT_RANGE["clip_length_max_ms"],
-            f"duration {first['duration_ms']} ms within the requested range",
+            lower <= first["duration_ms"] <= upper,
+            f"duration {first['duration_ms']} ms within the tolerated range {lower}-{upper}",
         )
 
         accepted = client.patch(

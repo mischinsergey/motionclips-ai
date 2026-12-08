@@ -46,6 +46,9 @@ os.environ.update(
         "AUTH_EMAIL_CONFIRMATION_REQUIRED": "false",
         "STORAGE_LOCAL_ROOT": (TMP_DIR / "storage").as_posix(),
         "PROVIDER_LIVE_MODE": "false",
+        # Тесты никогда не обращаются к платным провайдерам: LLM подменён заглушкой,
+        # даже если в backend/.env указан реальный ключ.
+        "LLM_PROVIDER": "mock",
         # Детерминированная проба и маленькие лимиты: тесты не зависят от FFmpeg и сети.
         "MEDIA_PROBE_PROVIDER": "mock",
         # Транскрипция в тестах — на заглушке; реальный Whisper проверяется отдельными тестами.
