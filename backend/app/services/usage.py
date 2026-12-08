@@ -148,6 +148,22 @@ def find_reservation(session: Session, job_id: str) -> UsageLedger | None:
     )
 
 
+def settle_job(session: Session, job) -> None:
+    """Закрывает резерв задания: по токенам, если провайдер их вернул, иначе по оценке.
+
+    Один общий путь для всех операций: обработчик лишь кладёт `tokens` в результат,
+    а списание считает биллинг, а не сам обработчик (ТЗ §11.3).
+    """
+    entry = find_reservation(session, job.id)
+    if entry is None:
+        return
+    tokens = int((job.result_json or {}).get("tokens") or 0)
+    if tokens > 0:
+        charge(session, entry, actual=credits_for_tokens(tokens))
+    else:
+        charge(session, entry)
+
+
 def workspace_usage(session: Session, workspace: Workspace) -> dict[str, Any]:
     rows = list(
         session.scalars(

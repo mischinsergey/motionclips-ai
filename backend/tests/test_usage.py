@@ -216,3 +216,52 @@ def test_actual_charge_above_reservation_is_not_capped(client):
     ).json()
     assert usage["charged_total"] == 41
     assert usage["balance"] == 1000 - 41
+
+
+def test_settle_job_charges_by_tokens_when_present(client):
+    headers, workspace = _setup(client, email="settle@example.com")
+
+    db = SessionLocal()
+    try:
+        from app.services import jobs as jobs_service
+
+        job = jobs_service.enqueue(
+            db, workspace_id=workspace["id"], task_type="clip.analyze", payload={}
+        )
+        # Имитируем завершённое задание: провайдер вернул 2400 токенов.
+        job.result_json = {"tokens": 2400, "created": 1}
+        db.commit()
+        usage_service.settle_job(db, job)
+        db.refresh(job)
+    finally:
+        db.close()
+
+    usage = client.get(
+        "/api/v1/usage", params={"workspace_id": workspace["id"]}, headers=headers
+    ).json()
+    assert usage["charged_total"] == 3, "2400 токенов = 3 кредита (округление вверх)"
+    assert usage["reserved"] == 0
+    assert usage["available"] == 997
+
+
+def test_settle_job_falls_back_to_reservation_without_tokens(client):
+    headers, workspace = _setup(client, email="settle-fallback@example.com")
+
+    db = SessionLocal()
+    try:
+        from app.services import jobs as jobs_service
+
+        job = jobs_service.enqueue(
+            db, workspace_id=workspace["id"], task_type="product.extract_facts", payload={}
+        )
+        job.result_json = {"extractor": "deterministic"}
+        db.commit()
+        usage_service.settle_job(db, job)
+    finally:
+        db.close()
+
+    usage = client.get(
+        "/api/v1/usage", params={"workspace_id": workspace["id"]}, headers=headers
+    ).json()
+    assert usage["charged_total"] == 3
+    assert usage["reserved"] == 0

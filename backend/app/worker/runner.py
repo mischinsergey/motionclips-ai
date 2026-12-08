@@ -72,7 +72,7 @@ def _process(session: Session, job, worker_id: str, queue) -> bool:
         return True
 
     queue.complete(session, job, result)
-    usage_service.charge(session, usage_service.find_reservation(session, job.id))
+    usage_service.settle_job(session, job)
     logger.info("job %s finished", job.id)
     return True
 
