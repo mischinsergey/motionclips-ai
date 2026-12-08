@@ -244,3 +244,15 @@ def guard_check(concept: AdConcept, claims: dict[str, ProductClaim]) -> dict[str
     permitted_ids = {claim.id for claim in permitted}
     unconfirmed = [claim_id for claim_id in concept.used_claim_ids if claim_id not in permitted_ids]
     return {"ok": not unconfirmed, "unconfirmed_claim_ids": unconfirmed}
+
+
+def update_concept(session: Session, concept: AdConcept, payload: dict) -> AdConcept:
+    """Правка сценария пользователем (ТЗ §6.4): текст меняется, ссылки на факты — нет."""
+    for field, limit in (("title", 200), ("hook", 400), ("script", 4000)):
+        if field in payload and payload[field] is not None:
+            setattr(concept, field, str(payload[field])[:limit])
+    if "status" in payload and payload["status"] in {"proposed", "approved", "rejected"}:
+        concept.status = payload["status"]
+    session.commit()
+    session.refresh(concept)
+    return concept

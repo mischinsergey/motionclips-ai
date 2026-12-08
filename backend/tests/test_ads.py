@@ -174,3 +174,51 @@ def test_ads_are_isolated_between_workspaces(client):
         ).status_code
         == 404
     )
+
+
+def test_concept_script_can_be_edited(client):
+    headers, _workspace, product, claims = _setup(client, email="edit-ads@example.com")
+    confirmed = _confirm(client, headers, product["id"], claims[0]["id"])
+    brief = client.post(
+        f"/api/v1/products/{product['id']}/ad-briefs",
+        headers=headers,
+        json={"approved_claim_ids": [confirmed["id"]]},
+    ).json()
+    concept = client.post(
+        f"/api/v1/products/{product['id']}/ad-briefs/{brief['id']}/generate-concepts",
+        headers=headers,
+    ).json()[0]
+
+    edited = client.patch(
+        f"/api/v1/ad-concepts/{concept['id']}",
+        headers=headers,
+        json={"hook": "New opening line", "script": "Hook.\nConfirmed fact.\nCTA."},
+    )
+    assert edited.status_code == 200, edited.text
+    body = edited.json()
+    assert body["hook"] == "New opening line"
+    assert body["script"].startswith("Hook.")
+    # Ссылки на подтверждённые факты правка текста не меняет.
+    assert body["used_claim_ids"] == concept["used_claim_ids"]
+
+
+def test_concept_edit_is_isolated(client):
+    headers, _workspace, product, _claims = _setup(client, email="edit-owner@example.com")
+    brief = client.post(
+        f"/api/v1/products/{product['id']}/ad-briefs", headers=headers, json={}
+    ).json()
+    concept = client.post(
+        f"/api/v1/products/{product['id']}/ad-briefs/{brief['id']}/generate-concepts",
+        headers=headers,
+    ).json()[0]
+
+    other = register_user(client, email="edit-intruder@example.com")
+    other_headers = auth_headers(other["tokens"])
+    assert (
+        client.patch(
+            f"/api/v1/ad-concepts/{concept['id']}",
+            headers=other_headers,
+            json={"hook": "hijack"},
+        ).status_code
+        == 404
+    )

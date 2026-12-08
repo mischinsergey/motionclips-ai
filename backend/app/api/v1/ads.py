@@ -57,6 +57,13 @@ class ConceptOut(APIModel):
     warnings: list[dict[str, Any]]
 
 
+class ConceptUpdate(APIModel):
+    title: Annotated[str | None, StringConstraints(max_length=200)] = None
+    hook: Annotated[str | None, StringConstraints(max_length=400)] = None
+    script: Annotated[str | None, StringConstraints(max_length=4000)] = None
+    status: Annotated[str | None, StringConstraints(max_length=16)] = None
+
+
 class SceneOut(APIModel):
     id: str
     scene_index: int
@@ -274,3 +281,14 @@ def list_product_exports(product_id: str, user: CurrentUser, session: SessionDep
         }
         for export in rows
     ]
+
+
+@router.patch("/ad-concepts/{concept_id}", response_model=ConceptOut, summary="Изменить сценарий")
+def update_concept(
+    concept_id: str, payload: ConceptUpdate, user: CurrentUser, session: SessionDep
+) -> ConceptOut:
+    concept = ads_service.concept_or_404(session, concept_id)
+    brief = session.get(AdBrief, concept.ad_brief_id)
+    products_service.get_product(session, user, brief.product_id)
+    updated = ads_service.update_concept(session, concept, payload.model_dump(exclude_unset=True))
+    return _concept_out(updated)
