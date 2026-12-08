@@ -24,7 +24,13 @@ from app.services.motion.captions import CaptionWord, build_ass
 from app.services.motion.presets import get_preset, scaled
 from app.services.preview_render import PreviewRenderError, preview_size, read_frame_size
 
-BACKGROUND = "0x111827"
+# Раскладки по типу концепции (ТЗ §6.6): товар, характеристики и проблемный сценарий
+# выглядят по-разному, а не одинаково.
+LAYOUTS: dict[str, dict[str, float | str]] = {
+    "product_showcase": {"background": "0x111827", "image_width": 0.82, "image_y": 0.30},
+    "feature_highlights": {"background": "0x0F172A", "image_width": 0.55, "image_y": 0.16},
+    "problem_solution": {"background": "0x1F1B16", "image_width": 0.45, "image_y": 0.12},
+}
 TIMEOUT_SECONDS = 600
 
 
@@ -110,6 +116,7 @@ def render_ad(
 
         report(60, "Rendering the video")
         destination = work_dir / "ad.mp4"
+        layout = LAYOUTS.get(concept.concept_type, LAYOUTS["product_showcase"])
         command = [
             binary,
             "-y",
@@ -118,13 +125,38 @@ def render_ad(
             "-f",
             "lavfi",
             "-i",
-            f"color=c={BACKGROUND}:s={width}x{height}:r=30:d={total_ms / 1000:.3f}",
+            f"color=c={layout['background']}:s={width}x{height}:r=30:d={total_ms / 1000:.3f}",
         ]
-        if narration is not None:
+
+        audio_index: int | None = None
+        if product_image is not None:
+            command += ["-i", str(product_image)]
+            image_index = 1
+            if narration is not None:
+                command += ["-i", str(narration)]
+                audio_index = 2
+        elif narration is not None:
             command += ["-i", str(narration)]
-        command += ["-vf", f"ass={ass_path.name}", "-c:v", "libx264", "-preset", "veryfast"]
+            audio_index = 1
+
+        if product_image is not None:
+            # Фото товара — защищённый слой: вписывается по ширине без деформации.
+            image_width = int(width * layout["image_width"]) // 2 * 2
+            filters = (
+                f"[{image_index}:v]scale={image_width}:-2:force_original_aspect_ratio=decrease,"
+                f"pad={image_width}:ih:(ow-iw)/2:0:color=#00000000[img];"
+                f"[0:v][img]overlay=(W-w)/2:{int(height * layout['image_y'])}[bg];"
+                f"[bg]ass={ass_path.name}[v]"
+            )
+        else:
+            filters = f"[0:v]ass={ass_path.name}[v]"
+
+        command += ["-filter_complex", filters, "-map", "[v]"]
+        if audio_index is not None:
+            command += ["-map", f"{audio_index}:a"]
+        command += ["-c:v", "libx264", "-preset", "veryfast"]
         command += ["-crf", str(settings.export_crf), "-pix_fmt", "yuv420p"]
-        if narration is not None:
+        if audio_index is not None:
             command += ["-c:a", "aac", "-b:a", "128k", "-shortest"]
         else:
             command += ["-an"]
