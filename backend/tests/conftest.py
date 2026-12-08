@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import os
+import subprocess
 import tempfile
 from pathlib import Path
 
@@ -47,6 +48,9 @@ os.environ.update(
         "PROVIDER_LIVE_MODE": "false",
         # Детерминированная проба и маленькие лимиты: тесты не зависят от FFmpeg и сети.
         "MEDIA_PROBE_PROVIDER": "mock",
+        # Транскрипция в тестах — на заглушке; реальный Whisper проверяется отдельными тестами.
+        "STT_PROVIDER": "mock",
+        "STT_SUPPORTED_LANGUAGES": "en,ru",
         "UPLOAD_PART_SIZE_MB": "1",
         "UPLOAD_MAX_SIZE_MB": "3",
         "UPLOAD_MAX_DURATION_MINUTES": "60",
@@ -115,6 +119,49 @@ def register_user(
 
 def auth_headers(tokens: dict) -> dict[str, str]:
     return {"Authorization": f"Bearer {tokens['access_token']}"}
+
+
+@pytest.fixture(scope="session")
+def sample_video_bytes() -> bytes:
+    """Короткое настоящее видео с аудиодорожкой.
+
+    Нужно там, где FFmpeg действительно работает с файлом (транскрипция). Если FFmpeg
+    нет, тесты честно пропускаются, а не подменяют поведение заглушкой.
+    """
+    ffmpeg = find_binary("ffmpeg")
+    if not ffmpeg:
+        pytest.skip("FFmpeg is required for media pipeline tests")
+    target = TMP_DIR / "sample-speech.mp4"
+    if not target.is_file():
+        subprocess.run(  # noqa: S603 - фиксированный список аргументов
+            [
+                ffmpeg,
+                "-y",
+                "-loglevel",
+                "error",
+                "-f",
+                "lavfi",
+                "-i",
+                "testsrc=size=320x240:rate=30",
+                "-f",
+                "lavfi",
+                "-i",
+                "sine=frequency=440:sample_rate=44100",
+                "-t",
+                "3",
+                "-c:v",
+                "libx264",
+                "-pix_fmt",
+                "yuv420p",
+                "-c:a",
+                "aac",
+                "-shortest",
+                str(target),
+            ],
+            check=True,
+            capture_output=True,
+        )
+    return target.read_bytes()
 
 
 PART_SIZE_BYTES = 1024 * 1024

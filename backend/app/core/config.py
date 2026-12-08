@@ -80,7 +80,13 @@ class Settings(BaseSettings):
 
     # --- Провайдеры AI (ADR-004) ---
     llm_provider: str = "mock"
+    # mock | faster_whisper (локальная модель, без внешних ключей и оплаты)
     stt_provider: str = "mock"
+    stt_model_size: str = "tiny"
+    stt_device: str = "cpu"
+    stt_compute_type: str = "int8"
+    stt_model_path: str = ""
+    stt_supported_languages: str = "en,ru"
     tts_provider: str = "mock"
     render_provider: str = "ffmpeg"
     provider_live_mode: bool = False

@@ -294,6 +294,67 @@ data: {}
 Повторяемые ошибки (сбои провайдера, внутренние) ставятся на повтор с растущей паузой;
 неповторяемые (нет аудиодорожки, неизвестный тип задания) завершают задание сразу.
 
+## Транскрипция
+
+### `POST /projects/{project_id}/repurpose/analyze` → `202`
+
+Запускает обработку исходного видео. На текущем этапе — транскрипцию; поиск клипов
+добавляется следующим этапом в это же задание.
+
+```json
+{"asset_id": "uuid|null", "language": "ru|null"}
+```
+
+`asset_id` необязателен: без него берётся самый свежий готовый `source_video` проекта.
+`language` должен быть включён в `STT_SUPPORTED_LANGUAGES`, иначе `400 unsupported_language`.
+
+Ответ — `JobOut`. Ошибки: `400 no_source_asset` (видео ещё не загружено),
+`409 wrong_workflow` (проект не Repurpose), `409 asset_not_ready`.
+
+### `GET /projects/{project_id}/transcript` → `200`
+
+Возвращает последнюю версию транскрипции:
+
+```json
+{
+  "id": "uuid",
+  "language": "ru",
+  "provider": "faster_whisper",
+  "model_name": "faster-whisper/tiny",
+  "duration_ms": 10092,
+  "status": "ready",
+  "version": 1,
+  "word_count": 14,
+  "segments": [
+    {
+      "id": "uuid",
+      "segment_index": 0,
+      "speaker_id": null,
+      "start_ms": 0,
+      "end_ms": 1200,
+      "text": "Привет!",
+      "original_text": "Привет!",
+      "is_edited": false,
+      "confidence": -0.31,
+      "words": [
+        {"id": "uuid", "word_index": 0, "start_ms": 0, "end_ms": 560, "word": "Привет", "confidence": 0.91}
+      ]
+    }
+  ]
+}
+```
+
+Если транскрипции ещё нет — `404 not_found`.
+
+### `PATCH /transcript/segments/{segment_id}` → `200`
+
+```json
+{"text": "Исправленный текст"}
+```
+
+Меняет `text`, сохраняя машинный `original_text` (требование ТЗ §5.2). Повторная правка
+не перезаписывает исходный текст. Пустой текст отклоняется: `400 empty_text`.
+
 ## Изоляция арендаторов
 
 Все ресурсы проверяются на членство в рабочем пространстве. Чужой проект, Brand Kit или

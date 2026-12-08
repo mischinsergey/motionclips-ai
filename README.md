@@ -16,7 +16,8 @@
 | Stage 1 | Auth, Workspace, Project, BrandKit, миграции, тесты | готов |
 | Stage 2 | Media Library, загрузка частями, валидация, FFprobe | готов (S3-драйвер ждёт реального бакета) |
 | Stage 3 | Фоновая очередь, worker, повторы, отмена, прогресс (SSE) | готов |
-| Stage 4 | Транскрипция: извлечение аудио, STT-адаптер, word-level timestamps | следующий |
+| Stage 4 | Транскрипция: FFmpeg-аудио, локальный Whisper, word-level таймкоды | готов |
+| Stage 5 | Поиск клипов: промпт, JSON Schema, кандидаты, оценки | следующий |
 
 Полный план мелких этапов — `docs/ROADMAP.md`. Архитектура — `docs/ARCHITECTURE.md`.
 Решения по открытым вопросам ТЗ §25 — `docs/DECISIONS.md`.
@@ -32,9 +33,12 @@
   объектов, FFprobe-метаданные, отказ для видео без аудиодорожки, удаление файлов.
 - Фоновая очередь: задания в БД, отдельный worker, повторы с паузой, отмена, прогресс через
   Server-Sent Events, возврат зависших заданий в очередь.
+- Транскрипция: извлечение аудио FFmpeg, локальный Whisper (без ключей и оплаты),
+  word-level таймкоды, сегменты, автоопределение языка, ручная правка с сохранением
+  исходного машинного текста.
 - Единый формат ошибок с безопасным для пользователя сообщением.
-- 107 автотестов + три сквозных smoke-теста (HTTP-контракт, загрузка реального видео,
-  выполнение задания настоящим worker-процессом).
+- 121 автотест + четыре сквозных smoke-теста (HTTP-контракт, загрузка реального видео,
+  работа worker, распознавание реальной речи на EN и RU).
 
 ## Требования
 
@@ -65,6 +69,7 @@ Copy-Item backend\.env.example backend\.env
 .\scripts\dev.cmd smoke
 .\scripts\dev.cmd smoke-media
 .\scripts\dev.cmd smoke-worker
+.\scripts\dev.cmd smoke-stt       # распознавание реальной речи локальной моделью
 
 # Swagger: http://127.0.0.1:8000/docs
 ```
@@ -86,14 +91,16 @@ Copy-Item backend\.env.example backend\.env
 ```
 backend/
   app/
-    api/v1/        HTTP-контракт (auth, workspaces, projects, brand-kits, health)
+    adapters/      storage (local/s3), media probe (ffprobe/mock), stt (whisper/mock), queue
+    api/v1/        HTTP-контракт (auth, workspaces, projects, brand-kits, assets, jobs, transcripts)
     core/          config, security, errors, logging
     db/            SQLAlchemy 2.0 модели и сессии
     schemas/       Pydantic-схемы запросов/ответов
-    services/      бизнес-логика и проверки доступа
+    services/      бизнес-логика, валидация, работа с заданиями
+    worker/        обработчики заданий и процесс worker
   alembic/         миграции
-  scripts/         служебные скрипты (smoke_http.py)
-  tests/           pytest
+  scripts/         служебные скрипты (smoke_*.py, make_speech_fixtures.py)
+  tests/           pytest (включая аудиофикстуры с речью)
 docs/
   TZ_dump.txt      полный текст ТЗ
   ROADMAP.md       мелкие этапы и статусы
@@ -103,8 +110,33 @@ docs/
 scripts/dev.ps1    единая точка входа для разработки на Windows
 ```
 
-## Конфигурация
+## Speech-to-Text
 
+По умолчанию в тестах и в примерах конфигурации стоит `STT_PROVIDER=mock` — детерминированная
+заглушка без модели. Для реального распознавания переключите:
+
+```ini
+STT_PROVIDER=faster_whisper
+STT_MODEL_SIZE=tiny      # tiny / base / small / medium / large-v3
+STT_DEVICE=cpu
+STT_COMPUTE_TYPE=int8
+```
+
+Локальная модель не требует ключей и не тарифицируется за минуты. Веса скачиваются один раз
+при первом запуске (`tiny` ≈ 75 МБ) в кэш HuggingFace; каталог с весами можно указать
+в `STT_MODEL_PATH`, чтобы работать без сети.
+
+Замер на этой машине (CPU, `tiny`): ~0,5 с распознавания на 10 с аудио после загрузки модели.
+
+Аудиофикстуры с настоящей речью для тестов создаются системным синтезатором Windows:
+
+```powershell
+.\.venv\Scripts\python.exe backend\scripts\make_speech_fixtures.py
+```
+
+Скрипт создаёт `tests/fixtures/speech_en.wav` и `speech_ru.wav` (голоса en-US и ru-RU).
+
+## Конфигурация
 Все параметры — через переменные окружения или `backend/.env`; пример со значениями
 по умолчанию — `backend/.env.example`. Секреты в репозиторий не попадают.
 

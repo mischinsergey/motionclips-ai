@@ -13,7 +13,7 @@ param(
     [Parameter(Position = 0)]
     [ValidateSet(
         'setup', 'migrate', 'revision', 'run', 'worker', 'test', 'lint', 'smoke', 'smoke-media',
-        'smoke-worker'
+        'smoke-worker', 'smoke-stt', 'fixtures'
     )]
     [string]$Action = 'run',
 
@@ -89,6 +89,14 @@ switch ($Action) {
     }
     'smoke-worker' {
         & $python (Join-Path $backend 'scripts\smoke_worker.py') --base-url $BaseUrl
+        exit $LASTEXITCODE
+    }
+    'smoke-stt' {
+        & $python (Join-Path $backend 'scripts\smoke_stt.py') --base-url $BaseUrl
+        exit $LASTEXITCODE
+    }
+    'fixtures' {
+        & $python (Join-Path $backend 'scripts\make_speech_fixtures.py')
         exit $LASTEXITCODE
     }
 }

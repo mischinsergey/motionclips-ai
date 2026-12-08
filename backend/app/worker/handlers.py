@@ -22,6 +22,7 @@ from sqlalchemy.orm import Session
 from app.adapters.media.base import MediaProbe, MediaProbeError
 from app.adapters.queue.base import JobError, Queue
 from app.adapters.storage.base import Storage, StorageError
+from app.adapters.stt import SttError, get_stt_provider
 from app.core.security import utcnow
 from app.db.models.job import Job
 from app.db.models.media import (
@@ -32,12 +33,16 @@ from app.db.models.media import (
     MediaAsset,
     UploadSession,
 )
+from app.db.models.project import Project
+from app.services.audio import AudioExtractionError, extract_audio
 from app.services.media_rules import check_media, media_warnings
+from app.services.transcripts import save_transcript
 
 logger = logging.getLogger(__name__)
 
 TASK_PROBE_ASSET = "media.probe_asset"
 TASK_CLEANUP_UPLOADS = "uploads.cleanup_expired"
+TASK_TRANSCRIBE = "media.transcribe"
 
 
 @dataclass(slots=True)
@@ -195,3 +200,65 @@ def describe_failure(exc: BaseException) -> tuple[str, str, str, bool]:
         traceback.format_exc()[:4000],
         True,
     )
+
+
+@task(TASK_TRANSCRIBE)
+def transcribe_asset(ctx: JobContext) -> dict[str, Any]:
+    """Извлекает аудио и распознаёт речь с таймкодами (ТЗ §5.1, §5.2)."""
+    project_id = ctx.payload.get("project_id")
+    asset_id = ctx.payload.get("asset_id")
+    language = ctx.payload.get("language")
+    if not project_id or not asset_id:
+        raise JobError(
+            "invalid_payload",
+            "This job is missing the project or the source file.",
+            retryable=False,
+        )
+
+    project = ctx.session.get(Project, project_id)
+    if project is None or project.workspace_id != ctx.job.workspace_id:
+        raise JobError("project_not_found", "This project no longer exists.", retryable=False)
+
+    asset = ctx.session.get(MediaAsset, asset_id)
+    if asset is None or asset.workspace_id != ctx.job.workspace_id:
+        raise JobError("asset_not_found", "The source file no longer exists.", retryable=False)
+
+    ctx.report(5, "Preparing audio")
+    source_path, source_temp = _materialize(ctx.storage, asset.storage_key)
+    work_dir = Path(tempfile.mkdtemp(prefix="motionclips-stt-"))
+    try:
+        audio_path = extract_audio(source_path, work_dir / "audio.wav")
+        ctx.report(20, "Audio ready")
+
+        provider = get_stt_provider()
+        try:
+            result = provider.transcribe(audio_path, language=language, progress=ctx.report)
+        except SttError as exc:
+            # Сбой загрузки модели может быть временным; нечитаемый файл — нет.
+            raise JobError(
+                exc.code,
+                exc.message,
+                exc.internal,
+                retryable=exc.code == "stt_unavailable",
+            ) from exc
+        except AudioExtractionError as exc:
+            raise JobError(exc.code, exc.message, exc.internal, retryable=False) from exc
+    finally:
+        shutil.rmtree(work_dir, ignore_errors=True)
+        if source_temp is not None:
+            shutil.rmtree(source_temp, ignore_errors=True)
+
+    ctx.report(96, "Saving transcript")
+    transcript = save_transcript(
+        ctx.session, project_id=project.id, asset_id=asset.id, result=result
+    )
+    ctx.report(100, "Transcript ready")
+    return {
+        "transcript_id": transcript.id,
+        "version": transcript.version,
+        "language": transcript.language,
+        "provider": transcript.provider,
+        "segments": len(result.segments),
+        "words": transcript.word_count,
+        "duration_ms": transcript.duration_ms,
+    }

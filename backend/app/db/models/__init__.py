@@ -4,6 +4,7 @@ from app.db.models.brand_kit import BrandKit
 from app.db.models.job import Job
 from app.db.models.media import MediaAsset, UploadPart, UploadSession
 from app.db.models.project import Project
+from app.db.models.transcript import Transcript, TranscriptSegment, TranscriptWord
 from app.db.models.user import User
 from app.db.models.workspace import Workspace, WorkspaceMember
 
@@ -12,6 +13,9 @@ __all__ = [
     "Job",
     "MediaAsset",
     "Project",
+    "Transcript",
+    "TranscriptSegment",
+    "TranscriptWord",
     "UploadPart",
     "UploadSession",
     "User",
