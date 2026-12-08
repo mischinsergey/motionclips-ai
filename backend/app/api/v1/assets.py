@@ -1,0 +1,163 @@
+"""HTTP-контракт: Media Library и загрузка файлов (ТЗ §4.4, §12.1)."""
+
+from __future__ import annotations
+
+import io
+
+from fastapi import APIRouter, Query, Request, Response, status
+
+from app.api.deps import CurrentUser, MediaProbeDep, SessionDep, StorageDep
+from app.core.config import settings
+from app.core.errors import AppError
+from app.db.models.media import MediaAsset
+from app.schemas.asset import (
+    AssetOut,
+    UploadCompleteRequest,
+    UploadInitiate,
+    UploadInitiateOut,
+    UploadPartOut,
+)
+from app.services import assets as assets_service
+from app.services import uploads as uploads_service
+
+router = APIRouter(prefix="/assets", tags=["assets"])
+
+
+def _to_out(asset: MediaAsset) -> AssetOut:
+    return AssetOut.model_validate(asset)
+
+
+@router.post(
+    "/upload/initiate",
+    response_model=UploadInitiateOut,
+    status_code=status.HTTP_201_CREATED,
+    summary="Начать загрузку файла",
+)
+def initiate_upload(
+    payload: UploadInitiate,
+    user: CurrentUser,
+    session: SessionDep,
+    storage: StorageDep,
+) -> UploadInitiateOut:
+    initiated = uploads_service.initiate_upload(session, user, payload, storage)
+    return UploadInitiateOut(
+        asset_id=initiated.asset.id,
+        upload_id=initiated.session.id,
+        upload_mode="direct" if initiated.session.upload_mode == "direct" else "multipart",
+        part_size_bytes=initiated.session.part_size_bytes,
+        total_parts=initiated.session.total_parts,
+        parts=initiated.parts,
+        presigned_put_url=next(
+            (part.url for part in initiated.parts if initiated.session.upload_mode == "direct"),
+            None,
+        ),
+        expires_at=initiated.session.expires_at,
+    )
+
+
+@router.put(
+    "/upload/{upload_id}/parts/{part_number}",
+    response_model=UploadPartOut,
+    summary="Передать одну часть файла",
+)
+async def put_part(
+    upload_id: str,
+    part_number: int,
+    request: Request,
+    user: CurrentUser,
+    session: SessionDep,
+    storage: StorageDep,
+) -> UploadPartOut:
+    declared_header = request.headers.get("content-length", "")
+    declared_size = int(declared_header) if declared_header.isdigit() else None
+    if declared_size is not None and declared_size > settings.max_upload_bytes:
+        raise AppError(
+            code="file_too_large",
+            message=f"The file is larger than the {settings.upload_max_size_mb} MB limit.",
+            status_code=413,
+        )
+
+    buffer = io.BytesIO()
+    received = 0
+    async for chunk in request.stream():
+        received += len(chunk)
+        if received > settings.max_upload_bytes:
+            raise AppError(
+                code="file_too_large",
+                message=f"The file is larger than the {settings.upload_max_size_mb} MB limit.",
+                status_code=413,
+            )
+        buffer.write(chunk)
+    buffer.seek(0)
+
+    part = uploads_service.store_part(
+        session,
+        user,
+        upload_id,
+        part_number,
+        buffer,
+        declared_size if declared_size is not None else received,
+        storage,
+    )
+    return UploadPartOut(part_number=part.part_number, size_bytes=part.size_bytes, etag=part.etag)
+
+
+@router.post(
+    "/upload/complete",
+    response_model=AssetOut,
+    summary="Завершить загрузку и проверить файл",
+)
+def complete_upload(
+    payload: UploadCompleteRequest,
+    user: CurrentUser,
+    session: SessionDep,
+    storage: StorageDep,
+    probe: MediaProbeDep,
+) -> AssetOut:
+    asset = uploads_service.complete_upload(session, user, payload.upload_id, storage, probe)
+    return _to_out(asset)
+
+
+@router.post(
+    "/upload/{upload_id}/cancel",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Отменить загрузку",
+)
+def cancel_upload(
+    upload_id: str, user: CurrentUser, session: SessionDep, storage: StorageDep
+) -> Response:
+    uploads_service.cancel_upload(session, user, upload_id, storage)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.get("", response_model=list[AssetOut], summary="Список ресурсов")
+def list_assets(
+    workspace_id: str,
+    user: CurrentUser,
+    session: SessionDep,
+    project_id: str | None = Query(default=None),
+    asset_type: str | None = Query(default=None),
+    status_filter: str | None = Query(default=None, alias="status"),
+) -> list[AssetOut]:
+    items = assets_service.list_assets(
+        session,
+        user,
+        workspace_id,
+        project_id=project_id,
+        asset_type=asset_type,
+        statuses=[status_filter] if status_filter else None,
+    )
+    return [_to_out(asset) for asset in items]
+
+
+@router.get("/{asset_id}", response_model=AssetOut, summary="Один ресурс")
+def get_asset(asset_id: str, user: CurrentUser, session: SessionDep) -> AssetOut:
+    return _to_out(assets_service.get_asset(session, user, asset_id))
+
+
+@router.delete("/{asset_id}", status_code=status.HTTP_204_NO_CONTENT, summary="Удалить ресурс")
+def delete_asset(
+    asset_id: str, user: CurrentUser, session: SessionDep, storage: StorageDep
+) -> Response:
+    assets_service.delete_asset(session, user, asset_id, storage)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)

@@ -9,6 +9,8 @@ from fastapi import Depends
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
 
+from app.adapters.media import MediaProbe, get_media_probe
+from app.adapters.storage import Storage, get_storage
 from app.core.errors import UnauthorizedError
 from app.core.security import decode_token
 from app.db.models.user import User
@@ -40,3 +42,5 @@ def get_current_user(
 
 SessionDep = Annotated[Session, Depends(get_session)]
 CurrentUser = Annotated[User, Depends(get_current_user)]
+StorageDep = Annotated[Storage, Depends(get_storage)]
+MediaProbeDep = Annotated[MediaProbe, Depends(get_media_probe)]

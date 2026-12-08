@@ -153,6 +153,89 @@ Access-токен в качестве refresh отклоняется (`401`).
 Инвариант: у пространства ровно один `is_default = true`. Первый набор становится основным
 автоматически; установка нового основного снимает флаг с прежнего.
 
+## Media Library и загрузка
+
+Загрузка в три шага: `initiate` → передача частей → `complete`. Файл получает статус `ready`
+только после проверки типа, размера, читаемости, наличия аудиодорожки и лимита длительности.
+
+### `POST /assets/upload/initiate` → `201`
+
+```json
+{
+  "workspace_id": "uuid",
+  "project_id": "uuid|null",
+  "asset_type": "source_video",
+  "filename": "podcast.mp4",
+  "mime_type": "video/mp4",
+  "size_bytes": 104857600
+}
+```
+
+Ответ:
+
+```json
+{
+  "asset_id": "uuid",
+  "upload_id": "uuid",
+  "upload_mode": "multipart",
+  "part_size_bytes": 8388608,
+  "total_parts": 13,
+  "parts": [{"part_number": 1, "method": "PUT", "url": "/api/v1/assets/upload/<id>/parts/1"}],
+  "presigned_put_url": null,
+  "expires_at": "2026-12-08T23:10:00Z"
+}
+```
+
+`asset_type` ∈ `source_video | audio | image | logo | font | output`.
+Допустимые MIME проверяются по типу ресурса; `text/*` и прочее отклоняются с
+`400 unsupported_mime_type`.
+
+Если `parts[].url` начинается с `/` — это путь относительно API-базиса клиента
+(локальный драйвер). Если это полный `http(s)`-адрес — прямая загрузка в объектное
+хранилище по подписанной ссылке (`upload_mode = "direct"`).
+
+### `PUT /assets/upload/{upload_id}/parts/{part_number}` → `200`
+
+Тело — сырые байты части. Возвращает `{"part_number": 1, "size_bytes": 8388608, "etag": "sha256…"}`.
+Повторная передача той же части идемпотентна по номеру.
+
+Отказы: `400 part_out_of_range`, `400 upload_expired`, `400 upload_not_open`,
+`413 part_too_large`.
+
+### `POST /assets/upload/complete` → `200`
+
+```json
+{"upload_id": "uuid"}
+```
+
+Возвращает `AssetOut`. Повторный вызов для уже готового ресурса идемпотентен.
+
+| `code` | HTTP | Причина |
+|---|---|---|
+| `upload_incomplete` | 400 | Не все части получены |
+| `size_mismatch` | 400 | Фактический размер не совпал с объявленным |
+| `upload_expired` | 400 | Истёк срок сессии загрузки |
+| `no_audio_stream` | 422 | В файле нет аудиодорожки (ТЗ §5.1) |
+| `not_a_video` | 422 | Нет видеодорожки |
+| `duration_exceeded` | 422 | Дольше `UPLOAD_MAX_DURATION_MINUTES` |
+| `probe_failed` | 422 | Файл не читается как медиа |
+
+### `POST /assets/upload/{upload_id}/cancel` → `204`
+
+Отменяет сессию и удаляет принятые части.
+
+### `GET /assets?workspace_id=…` → `200`
+
+Фильтры: `project_id`, `asset_type`, `status`. Возвращает `AssetOut[]`.
+
+### `GET /assets/{asset_id}` → `200`, `DELETE /assets/{asset_id}` → `204`
+
+Удаление убирает объект из хранилища и строку ресурса.
+
+`AssetOut` содержит метаданные из FFprobe: `duration_ms`, `width`, `height`, `fps`,
+`video_codec`, `audio_codec`, `audio_streams`, а также `warnings` (например,
+`low_resolution`) и, для отклонённых файлов, `failure_code` / `failure_message`.
+
 ## Изоляция арендаторов
 
 Все ресурсы проверяются на членство в рабочем пространстве. Чужой проект, Brand Kit или

@@ -52,6 +52,15 @@ class Settings(BaseSettings):
     upload_max_size_mb: int = 1024
     upload_min_height_warn: int = 720
 
+    # --- Медиа и загрузка (этап 2) ---
+    upload_part_size_mb: int = 8
+    upload_max_parts: int = 512
+    upload_session_ttl_minutes: int = 60
+    storage_presign_ttl_seconds: int = 900
+    media_probe_provider: Literal["auto", "ffprobe", "mock"] = "auto"
+    ffmpeg_binary: str = "ffmpeg"
+    ffprobe_binary: str = "ffprobe"
+
     # --- Хранилище (ADR-009) ---
     storage_backend: Literal["local", "s3"] = "local"
     storage_local_root: str = "./var/storage"
@@ -111,6 +120,10 @@ class Settings(BaseSettings):
     @property
     def max_upload_bytes(self) -> int:
         return self.upload_max_size_mb * 1024 * 1024
+
+    @property
+    def upload_part_size_bytes(self) -> int:
+        return self.upload_part_size_mb * 1024 * 1024
 
     @property
     def is_production(self) -> bool:

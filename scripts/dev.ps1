@@ -11,7 +11,7 @@
 #>
 param(
     [Parameter(Position = 0)]
-    [ValidateSet('setup', 'migrate', 'revision', 'run', 'test', 'lint', 'smoke')]
+    [ValidateSet('setup', 'migrate', 'revision', 'run', 'test', 'lint', 'smoke', 'smoke-media')]
     [string]$Action = 'run',
 
     [string]$Message = 'change',
@@ -70,5 +70,8 @@ switch ($Action) {
     }
     'smoke' {
         & $python (Join-Path $backend 'scripts\smoke_http.py') --base-url $BaseUrl
+    }
+    'smoke-media' {
+        & $python (Join-Path $backend 'scripts\smoke_media.py') --base-url $BaseUrl
     }
 }

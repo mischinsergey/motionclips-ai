@@ -14,6 +14,26 @@ import pytest
 
 TMP_DIR = Path(tempfile.mkdtemp(prefix="motionclips-test-"))
 
+
+def find_binary(name: str) -> str | None:
+    """Ищет утилиту в PATH, затем в пакетах winget (Windows ставит их вне PATH процесса)."""
+    import shutil
+
+    found = shutil.which(name)
+    if found:
+        return found
+    local_appdata = os.environ.get("LOCALAPPDATA", "")
+    if not local_appdata:
+        return None
+    packages = Path(local_appdata) / "Microsoft" / "WinGet" / "Packages"
+    if not packages.is_dir():
+        return None
+    executable = f"{name}.exe" if os.name == "nt" else name
+    for candidate in packages.rglob(executable):
+        return str(candidate)
+    return None
+
+
 os.environ.update(
     {
         "APP_ENV": "test",
@@ -25,6 +45,13 @@ os.environ.update(
         "AUTH_EMAIL_CONFIRMATION_REQUIRED": "false",
         "STORAGE_LOCAL_ROOT": (TMP_DIR / "storage").as_posix(),
         "PROVIDER_LIVE_MODE": "false",
+        # Детерминированная проба и маленькие лимиты: тесты не зависят от FFmpeg и сети.
+        "MEDIA_PROBE_PROVIDER": "mock",
+        "UPLOAD_PART_SIZE_MB": "1",
+        "UPLOAD_MAX_SIZE_MB": "3",
+        "UPLOAD_MAX_DURATION_MINUTES": "60",
+        "FFMPEG_BINARY": find_binary("ffmpeg") or "ffmpeg",
+        "FFPROBE_BINARY": find_binary("ffprobe") or "ffprobe",
     }
 )
 
@@ -83,3 +110,75 @@ def register_user(
 
 def auth_headers(tokens: dict) -> dict[str, str]:
     return {"Authorization": f"Bearer {tokens['access_token']}"}
+
+
+PART_SIZE_BYTES = 1024 * 1024
+
+
+def initiate_upload(
+    client: TestClient,
+    headers: dict[str, str],
+    workspace_id: str,
+    *,
+    filename: str = "podcast.mp4",
+    mime_type: str = "video/mp4",
+    size_bytes: int = PART_SIZE_BYTES,
+    asset_type: str = "source_video",
+    project_id: str | None = None,
+):
+    return client.post(
+        "/api/v1/assets/upload/initiate",
+        headers=headers,
+        json={
+            "workspace_id": workspace_id,
+            "project_id": project_id,
+            "asset_type": asset_type,
+            "filename": filename,
+            "mime_type": mime_type,
+            "size_bytes": size_bytes,
+        },
+    )
+
+
+def upload_asset(
+    client: TestClient,
+    headers: dict[str, str],
+    workspace_id: str,
+    *,
+    filename: str = "podcast.mp4",
+    mime_type: str = "video/mp4",
+    data: bytes | None = None,
+    asset_type: str = "source_video",
+    project_id: str | None = None,
+    complete: bool = True,
+):
+    """Полный цикл загрузки: initiate -> parts -> complete. Возвращает ответ complete."""
+    if data is None:
+        data = b"x" * PART_SIZE_BYTES
+    initiated = initiate_upload(
+        client,
+        headers,
+        workspace_id,
+        filename=filename,
+        mime_type=mime_type,
+        size_bytes=len(data),
+        asset_type=asset_type,
+        project_id=project_id,
+    )
+    assert initiated.status_code == 201, initiated.text
+    payload = initiated.json()
+
+    chunk = payload["part_size_bytes"]
+    for part in payload["parts"]:
+        number = part["part_number"]
+        body = data[(number - 1) * chunk : number * chunk]
+        response = client.put(part["url"], headers=headers, content=body)
+        assert response.status_code == 200, response.text
+
+    if not complete:
+        return payload
+    return client.post(
+        "/api/v1/assets/upload/complete",
+        headers=headers,
+        json={"upload_id": payload["upload_id"]},
+    )
