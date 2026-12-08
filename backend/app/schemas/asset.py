@@ -45,6 +45,13 @@ class UploadCompleteRequest(APIModel):
     upload_id: str
 
 
+class AssetAccessOut(APIModel):
+    """Ссылка на файл для плеера: содержимое пути уже включает подписанный токен."""
+
+    url: str
+    expires_at: str
+
+
 class UploadPartOut(APIModel):
     part_number: int
     size_bytes: int

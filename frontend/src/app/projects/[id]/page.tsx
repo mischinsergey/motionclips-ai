@@ -7,6 +7,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { AppShell } from "@/components/app-shell";
 import { CandidatesList } from "@/components/candidates-list";
+import { ClipPlayer } from "@/components/clip-player";
 import { JobProgress, type JobState } from "@/components/job-progress";
 import { TranscriptPanel } from "@/components/transcript-panel";
 import { UploadPanel } from "@/components/upload-panel";
@@ -34,6 +35,9 @@ export default function ProjectPage() {
   const [instructions, setInstructions] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [accessUrl, setAccessUrl] = useState<string | null>(null);
+  const [preview, setPreview] = useState<ClipCandidate | null>(null);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
   const streaming = useRef(false);
 
   const reloadClips = useCallback(async () => {
@@ -166,6 +170,34 @@ export default function ProjectPage() {
     }
   }
 
+  // Ссылка на исходник нужна плееру: браузер не может отправить заголовок Authorization.
+  useEffect(() => {
+    if (!asset || asset.status !== "ready") {
+      setAccessUrl(null);
+      return;
+    }
+    let cancelled = false;
+    api.assets
+      .accessUrl(asset.id)
+      .then((granted) => {
+        if (!cancelled) setAccessUrl(granted.url);
+      })
+      .catch(() => {
+        if (!cancelled) setAccessUrl(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [asset]);
+
+  async function applyToSelected(status: "accepted" | "rejected") {
+    const ids = Array.from(selected);
+    await Promise.all(ids.map((id) => api.clips.update(id, { status })));
+    const refreshed = await api.clips.list(projectId);
+    setClips(refreshed);
+    setSelected(new Set());
+  }
+
   const busy = job?.status === "queued" || job?.status === "running";
 
   return (
@@ -203,6 +235,21 @@ export default function ProjectPage() {
               setError(null);
             }}
           />
+
+          <Card>
+            <CardHeader>
+              <div>
+                <CardTitle>{t("project.upload.title")}</CardTitle>
+                <CardDescription>{preview ? preview.title : t("project.player.empty")}</CardDescription>
+              </div>
+            </CardHeader>
+            <ClipPlayer
+              src={accessUrl}
+              startMs={preview?.start_ms ?? null}
+              endMs={preview?.end_ms ?? null}
+              title={preview?.title}
+            />
+          </Card>
 
           <Card>
             <CardHeader>
@@ -272,8 +319,17 @@ export default function ProjectPage() {
           />
 
           <CandidatesList
-            projectId={projectId}
             clips={clips}
+            selected={selected}
+            onToggleSelect={(clipId) =>
+              setSelected((current) => {
+                const next = new Set(current);
+                if (next.has(clipId)) next.delete(clipId);
+                else next.add(clipId);
+                return next;
+              })
+            }
+            onPreview={(clip) => setPreview(clip)}
             onChange={(updated) =>
               setClips((current) =>
                 current.map((clip) => (clip.id === updated.id ? updated : clip)),
@@ -281,6 +337,29 @@ export default function ProjectPage() {
             }
             onReload={() => void reloadClips()}
           />
+
+          {selected.size > 0 && (
+            <div className="sticky bottom-4 flex flex-wrap items-center gap-2 rounded-xl border border-accent/40 bg-surface/95 px-4 py-3 backdrop-blur">
+              <span className="text-sm text-ink">
+                {selected.size} {t("project.batch.selected")}
+              </span>
+              <div className="ml-auto flex flex-wrap gap-2">
+                <Button size="sm" onClick={() => void applyToSelected("accepted")}>
+                  {t("project.batch.acceptSelected")}
+                </Button>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => void applyToSelected("rejected")}
+                >
+                  {t("project.batch.rejectSelected")}
+                </Button>
+                <Button size="sm" variant="ghost" onClick={() => setSelected(new Set())}>
+                  {t("project.batch.clear")}
+                </Button>
+              </div>
+            </div>
+          )}
         </div>
       </div>
     </AppShell>

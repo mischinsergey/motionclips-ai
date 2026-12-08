@@ -5,12 +5,15 @@ from __future__ import annotations
 import io
 
 from fastapi import APIRouter, Query, Request, Response, status
+from fastapi.responses import StreamingResponse
 
+from app.adapters.storage.base import StorageError
 from app.api.deps import CurrentUser, MediaProbeDep, SessionDep, StorageDep
 from app.core.config import settings
-from app.core.errors import AppError
+from app.core.errors import AppError, NotFoundError
 from app.db.models.media import MediaAsset
 from app.schemas.asset import (
+    AssetAccessOut,
     AssetOut,
     UploadCompleteRequest,
     UploadInitiate,
@@ -18,6 +21,8 @@ from app.schemas.asset import (
     UploadPartOut,
 )
 from app.schemas.job import JobOut, job_to_out
+from app.services import asset_access as asset_access_service
+from app.services import asset_stream
 from app.services import assets as assets_service
 from app.services import jobs as jobs_service
 from app.services import uploads as uploads_service
@@ -175,6 +180,81 @@ def reprobe_asset(asset_id: str, user: CurrentUser, session: SessionDep) -> JobO
         payload={"asset_id": asset.id},
     )
     return job_to_out(job)
+
+
+@router.post(
+    "/{asset_id}/access-url",
+    response_model=AssetAccessOut,
+    summary="Короткоживущая ссылка на файл для плеера",
+)
+def create_access_url(asset_id: str, user: CurrentUser, session: SessionDep) -> AssetAccessOut:
+    asset = assets_service.get_asset(session, user, asset_id)
+    url, expires_at = asset_access_service.issue_for_user(
+        session, user, asset, f"{settings.api_v1_prefix}/assets"
+    )
+    return AssetAccessOut(url=url, expires_at=expires_at)
+
+
+@router.get(
+    "/{asset_id}/content",
+    summary="Содержимое файла (поддерживает Range)",
+    response_class=StreamingResponse,
+)
+def get_asset_content(
+    asset_id: str,
+    token: str,
+    request: Request,
+    session: SessionDep,
+    storage: StorageDep,
+) -> Response:
+    asset = asset_access_service.resolve_asset_from_token(session, asset_id, token)
+
+    try:
+        path = storage.local_path(asset.storage_key)
+        size = path.stat().st_size
+    except StorageError as exc:
+        if exc.code == "storage_unsupported":
+            # Драйвер без локального пути: отдаём объект целиком, без Range.
+            readable = storage.open_read(asset.storage_key)
+            size = storage.size(asset.storage_key)
+            return StreamingResponse(
+                asset_stream.iter_stream(readable, size),
+                media_type=asset.mime_type,
+                headers={
+                    **asset_stream.content_headers(size, asset.mime_type),
+                    "Content-Length": str(size),
+                },
+            )
+        raise NotFoundError("asset file") from exc
+
+    try:
+        parsed = asset_stream.parse_range(request.headers.get("range"), size)
+    except asset_stream.InvalidRange:
+        return Response(
+            status_code=416,
+            headers={"Content-Range": f"bytes */{size}", "Accept-Ranges": "bytes"},
+        )
+
+    if parsed is None:
+        return StreamingResponse(
+            asset_stream.iter_file_range(path, 0, size - 1),
+            media_type=asset.mime_type,
+            headers={
+                **asset_stream.content_headers(size, asset.mime_type),
+                "Content-Length": str(size),
+            },
+        )
+
+    start, end = parsed
+    return StreamingResponse(
+        asset_stream.iter_file_range(path, start, end),
+        status_code=206,
+        media_type=asset.mime_type,
+        headers={
+            **asset_stream.content_headers(size, asset.mime_type),
+            **asset_stream.range_headers(start, end, size),
+        },
+    )
 
 
 @router.delete("/{asset_id}", status_code=status.HTTP_204_NO_CONTENT, summary="Удалить ресурс")

@@ -164,3 +164,24 @@ export interface ClipCandidate {
   llm_model: string | null;
   created_at: string;
 }
+export interface BrandKit {
+  id: string;
+  workspace_id: string;
+  name: string;
+  logo_asset_id: string | null;
+  colors_json: Record<string, string>;
+  font_config: Record<string, unknown>;
+  caption_config: Record<string, unknown>;
+  motion_preset: string;
+  logo_position: string;
+  cta_style: string;
+  glossary: string[];
+  is_default: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AssetAccess {
+  url: string;
+  expires_at: string;
+}

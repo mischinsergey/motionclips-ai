@@ -1,6 +1,8 @@
 import { ApiError, request, uploadPart } from "./api";
 import type {
   Asset,
+  AssetAccess,
+  BrandKit,
   ClipCandidate,
   Job,
   JobProgress,
@@ -33,6 +35,17 @@ export const api = {
   workspaces: {
     list: () => request<Workspace[]>("/workspaces"),
   },
+  brandKits: {
+    list: (workspaceId: string) =>
+      request<BrandKit[]>(`/brand-kits?workspace_id=${encodeURIComponent(workspaceId)}`),
+    create: (workspaceId: string, payload: Record<string, unknown>) =>
+      request<BrandKit>("/brand-kits", {
+        method: "POST",
+        body: { workspace_id: workspaceId, ...payload },
+      }),
+    update: (brandKitId: string, payload: Record<string, unknown>) =>
+      request<BrandKit>(`/brand-kits/${brandKitId}`, { method: "PATCH", body: payload }),
+  },
   projects: {
     list: (workspaceId: string) =>
       request<Project[]>(`/projects?workspace_id=${encodeURIComponent(workspaceId)}`),
@@ -50,10 +63,15 @@ export const api = {
     remove: (projectId: string) => request<void>(`/projects/${projectId}`, { method: "DELETE" }),
   },
   assets: {
+    listForWorkspace: (workspaceId: string) =>
+      request<Asset[]>(`/assets?workspace_id=${encodeURIComponent(workspaceId)}`),
     listForProject: (workspaceId: string, projectId: string) =>
       request<Asset[]>(
         `/assets?workspace_id=${encodeURIComponent(workspaceId)}&project_id=${encodeURIComponent(projectId)}`,
       ),
+    accessUrl: (assetId: string) =>
+      request<AssetAccess>(`/assets/${assetId}/access-url`, { method: "POST" }),
+    remove: (assetId: string) => request<void>(`/assets/${assetId}`, { method: "DELETE" }),
     initiate: (payload: {
       workspace_id: string;
       project_id: string;

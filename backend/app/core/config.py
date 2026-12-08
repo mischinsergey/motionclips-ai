@@ -57,6 +57,8 @@ class Settings(BaseSettings):
     upload_max_parts: int = 512
     upload_session_ttl_minutes: int = 60
     storage_presign_ttl_seconds: int = 900
+    # Срок жизни ссылки на содержимое медиа для плеера (ТЗ §15.5).
+    asset_access_ttl_seconds: int = 900
     media_probe_provider: Literal["auto", "ffprobe", "mock"] = "auto"
     ffmpeg_binary: str = "ffmpeg"
     ffprobe_binary: str = "ffprobe"
