@@ -8,6 +8,7 @@ from app.api.v1 import (
     assets,
     auth,
     brand_kits,
+    clips,
     health,
     jobs,
     projects,
@@ -24,3 +25,4 @@ api_router.include_router(brand_kits.router)
 api_router.include_router(assets.router)
 api_router.include_router(jobs.router)
 api_router.include_router(transcripts.router)
+api_router.include_router(clips.router)

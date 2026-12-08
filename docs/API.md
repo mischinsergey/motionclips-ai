@@ -355,6 +355,78 @@ data: {}
 Меняет `text`, сохраняя машинный `original_text` (требование ТЗ §5.2). Повторная правка
 не перезаписывает исходный текст. Пустой текст отклоняется: `400 empty_text`.
 
+## Кандидаты клипов
+
+### `GET /projects/{project_id}/clip-candidates` → `200`
+
+Фильтр `status` (`proposed | accepted | rejected`). Сортировка: по `editorial_score` убыв.
+
+```json
+[
+  {
+    "id": "uuid",
+    "project_id": "uuid",
+    "start_ms": 0,
+    "end_ms": 8540,
+    "duration_ms": 8540,
+    "title": "Hello world test speech recognition pipeline",
+    "hook": "Hello world!",
+    "clip_type": "story",
+    "editorial_score": 91,
+    "explanation": "Opens with a complete thought, stays self-contained, fits the 4-12s target (8s).",
+    "transcript_snapshot": "Hello world! This is a test ...",
+    "warnings": [],
+    "status": "proposed",
+    "is_manual": false,
+    "prompt_version": "clip-analysis-v1",
+    "llm_provider": "mock",
+    "llm_model": "mock-clip-analyzer-v1"
+  }
+]
+```
+
+`editorial_score` — внутренняя редакторская оценка 0–100, **не** прогноз просмотров (ТЗ §5.4).
+
+### `POST /projects/{project_id}/clip-candidates` → `201`
+
+Ручной кандидат (пользователь сам выделил фрагмент):
+
+```json
+{"start_ms": 1000, "end_ms": 4000, "title": "Manual cut", "hook": "", "clip_type": "story"}
+```
+
+Создаётся сразу в статусе `accepted` с `is_manual = true`. `end_ms <= start_ms` → `400 invalid_bounds`.
+
+### `PATCH /clip-candidates/{clip_id}` → `200`
+
+Любое из полей: `start_ms`, `end_ms`, `title`, `hook`, `description`, `clip_type`,
+`explanation`, `edited_transcript`, `status`. Невалидные границы → `400 invalid_bounds`,
+неизвестный статус → `400 invalid_status`.
+
+### `DELETE /clip-candidates/{clip_id}` → `204`
+
+### `POST /projects/{project_id}/clips/analyze` → `202`
+
+Повторный поиск клипов по уже готовому транскрипту (без новой транскрипции):
+
+```json
+{"instructions": "Only practical tips", "max_candidates": 3}
+```
+
+Прежние предложения AI заменяются, ручные кандидаты сохраняются. Без транскрипта →
+`400 no_transcript`.
+
+### Правила, которые сервис применяет к ответу модели (ТЗ §5.5)
+
+| Правило | Поведение |
+|---|---|
+| Границы не на границе слова | притягиваются к ближайшей границе (±1,5 с) |
+| Длительность вне диапазона пресета | кандидат отбрасывается (`duration_out_of_range`) |
+| Текст не совпадает с транскриптом | берётся текст транскрипта + warning `transcript_corrected` |
+| Текст не пересекается с транскриптом | кандидат отбрасывается (`invented_transcript`) |
+| Пересечение с другим кандидатом > 50 % | отбрасывается (`duplicate_overlap`) |
+| `editorial_score` вне 0–100 | ответ модели отклоняется целиком (`422` от провайдера/схемы) |
+
 ## Изоляция арендаторов
 
 Все ресурсы проверяются на членство в рабочем пространстве. Чужой проект, Brand Kit или

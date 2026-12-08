@@ -234,3 +234,13 @@ def upload_asset(
         headers=headers,
         json={"upload_id": payload["upload_id"]},
     )
+
+
+def drain_jobs(limit: int = 30) -> int:
+    """Выполняет все готовые задания. Нужен, когда тест проверяет цепочку задач."""
+    from app.worker.runner import run_once
+
+    processed = 0
+    while processed < limit and run_once():
+        processed += 1
+    return processed

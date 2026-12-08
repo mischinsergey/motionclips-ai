@@ -16,9 +16,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.adapters.llm import LlmError, get_llm_provider
 from app.adapters.media.base import MediaProbe, MediaProbeError
 from app.adapters.queue.base import JobError, Queue
 from app.adapters.storage.base import Storage, StorageError
@@ -34,7 +36,10 @@ from app.db.models.media import (
     UploadSession,
 )
 from app.db.models.project import Project
+from app.db.models.transcript import Transcript
 from app.services.audio import AudioExtractionError, extract_audio
+from app.services.clip_analysis import analyze_transcript
+from app.services.jobs import enqueue
 from app.services.media_rules import check_media, media_warnings
 from app.services.transcripts import save_transcript
 
@@ -43,6 +48,7 @@ logger = logging.getLogger(__name__)
 TASK_PROBE_ASSET = "media.probe_asset"
 TASK_CLEANUP_UPLOADS = "uploads.cleanup_expired"
 TASK_TRANSCRIBE = "media.transcribe"
+TASK_CLIP_ANALYSIS = "clip.analyze"
 
 
 @dataclass(slots=True)
@@ -252,8 +258,25 @@ def transcribe_asset(ctx: JobContext) -> dict[str, Any]:
     transcript = save_transcript(
         ctx.session, project_id=project.id, asset_id=asset.id, result=result
     )
-    ctx.report(100, "Transcript ready")
+    ctx.report(98, "Transcript ready")
+
+    # ТЗ §12.2: анализ проекта = транскрипция + поиск клипов. Второе задание ставится
+    # отдельно, чтобы у него были собственные повторы и прогресс в интерфейсе.
+    clip_job = enqueue(
+        ctx.session,
+        workspace_id=project.workspace_id,
+        project_id=project.id,
+        task_type=TASK_CLIP_ANALYSIS,
+        payload={
+            "project_id": project.id,
+            "transcript_id": transcript.id,
+            "instructions": ctx.payload.get("instructions"),
+            "max_candidates": ctx.payload.get("max_candidates"),
+        },
+        idempotency_key=f"clips:{transcript.id}",
+    )
     return {
+        "clip_job_id": clip_job.id,
         "transcript_id": transcript.id,
         "version": transcript.version,
         "language": transcript.language,
@@ -261,4 +284,58 @@ def transcribe_asset(ctx: JobContext) -> dict[str, Any]:
         "segments": len(result.segments),
         "words": transcript.word_count,
         "duration_ms": transcript.duration_ms,
+    }
+
+
+@task(TASK_CLIP_ANALYSIS)
+def analyze_clips(ctx: JobContext) -> dict[str, Any]:
+    """Ищет короткие фрагменты в готовом транскрипте (ТЗ §5.3–§5.5)."""
+    project_id = ctx.payload.get("project_id")
+    transcript_id = ctx.payload.get("transcript_id")
+    instructions = ctx.payload.get("instructions")
+    if not project_id or not transcript_id:
+        raise JobError(
+            "invalid_payload",
+            "This job is missing the project or the transcript.",
+            retryable=False,
+        )
+
+    project = ctx.session.get(Project, project_id)
+    if project is None or project.workspace_id != ctx.job.workspace_id:
+        raise JobError("project_not_found", "This project no longer exists.", retryable=False)
+
+    transcript = ctx.session.get(Transcript, transcript_id)
+    if transcript is None or transcript.project_id != project.id:
+        raise JobError("transcript_not_found", "The transcript no longer exists.", retryable=False)
+
+    ctx.report(15, "Asking the editor model for moments")
+    try:
+        outcome = analyze_transcript(
+            ctx.session,
+            project=project,
+            transcript=transcript,
+            llm=get_llm_provider(),
+            instructions=instructions,
+            max_candidates=int(ctx.payload.get("max_candidates") or 8),
+            # Повторный анализ заменяет прежние предложения AI, ручные клипы не трогаем.
+            replace_existing=True,
+        )
+    except LlmError as exc:
+        raise JobError(exc.code, exc.message, exc.internal, retryable=exc.retryable) from exc
+    except ValidationError as exc:
+        raise JobError(
+            "invalid_model_output",
+            "The AI returned a result we could not use. The job will be retried.",
+            internal=str(exc)[:1000],
+        ) from exc
+
+    ctx.report(100, "Clips ready")
+    return {
+        "project_id": project.id,
+        "transcript_id": transcript.id,
+        "created": len(outcome.created),
+        "skipped": outcome.skipped[:10],
+        "llm_provider": outcome.llm_provider,
+        "llm_model": outcome.llm_model,
+        "prompt_version": outcome.prompt_version,
     }

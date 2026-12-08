@@ -80,6 +80,11 @@ class Settings(BaseSettings):
 
     # --- Провайдеры AI (ADR-004) ---
     llm_provider: str = "mock"
+    llm_model: str = "gpt-4o-mini"
+    llm_base_url: str = ""
+    llm_api_key: str = ""
+    llm_timeout_seconds: float = 90.0
+    llm_max_output_tokens: int = 4000
     # mock | faster_whisper (локальная модель, без внешних ключей и оплаты)
     stt_provider: str = "mock"
     stt_model_size: str = "tiny"

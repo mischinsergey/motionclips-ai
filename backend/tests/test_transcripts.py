@@ -13,7 +13,7 @@ from app.adapters.stt.faster_whisper import FasterWhisperStt
 from app.adapters.stt.mock import SCRIPT
 from app.worker import handlers as handler_module
 from app.worker.runner import run_once
-from tests.conftest import auth_headers, register_user, upload_asset
+from tests.conftest import auth_headers, drain_jobs, register_user, upload_asset
 
 
 def _setup(client, email: str = "stt@example.com"):
@@ -125,7 +125,8 @@ def test_second_analysis_creates_new_version(client, stt_setup):
 
     for _ in range(2):
         client.post(f"/api/v1/projects/{project['id']}/repurpose/analyze", headers=headers)
-        assert run_once() is True
+        # Каждый анализ порождает транскрипцию и следующее за ней задание поиска клипов.
+        assert drain_jobs() >= 2
 
     transcript = client.get(f"/api/v1/projects/{project['id']}/transcript", headers=headers).json()
     assert transcript["version"] == 2
