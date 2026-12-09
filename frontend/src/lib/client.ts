@@ -51,6 +51,11 @@ export const api = {
   brandKits: {
     list: (workspaceId: string) =>
       request<BrandKit[]>(`/brand-kits?workspace_id=${encodeURIComponent(workspaceId)}`),
+    generateLogo: (kitId: string, payload: Record<string, unknown>) =>
+      request<{ brand_kit_id: string; asset_id: string; provider: string; preview: string }>(
+        `/brand-kits/${kitId}/logo/generate`,
+        { method: "POST", body: payload },
+      ),
     create: (workspaceId: string, payload: Record<string, unknown>) =>
       request<BrandKit>("/brand-kits", {
         method: "POST",

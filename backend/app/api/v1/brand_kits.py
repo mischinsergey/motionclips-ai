@@ -2,11 +2,17 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, status
+from typing import Annotated
 
-from app.api.deps import CurrentUser, SessionDep
+from fastapi import APIRouter, status
+from pydantic import StringConstraints
+
+from app.adapters.llm import get_llm_provider
+from app.api.deps import CurrentUser, SessionDep, StorageDep
+from app.schemas.base import APIModel
 from app.schemas.brand_kit import BrandKitCreate, BrandKitOut, BrandKitUpdate
 from app.services import brand_kits as brand_kit_service
+from app.services import brand_logo
 
 router = APIRouter(prefix="/brand-kits", tags=["brand-kits"])
 
@@ -38,4 +44,48 @@ def update_brand_kit(
 ) -> BrandKitOut:
     return BrandKitOut.model_validate(
         brand_kit_service.update_brand_kit(session, user, brand_kit_id, payload)
+    )
+
+
+class LogoRequest(APIModel):
+    brand_name: Annotated[str, StringConstraints(min_length=1, max_length=120)] | None = None
+    style: Annotated[str, StringConstraints(max_length=16)] = "minimal"
+    accent: Annotated[str, StringConstraints(max_length=9)] = "#F97316"
+
+
+class LogoOut(APIModel):
+    brand_kit_id: str
+    asset_id: str
+    provider: str
+    preview: str
+
+
+@router.post(
+    "/{brand_kit_id}/logo/generate",
+    response_model=LogoOut,
+    summary="Сгенерировать SVG-логотип и привязать к бренд-киту",
+)
+def generate_logo(
+    brand_kit_id: str,
+    payload: LogoRequest,
+    user: CurrentUser,
+    session: SessionDep,
+    storage: StorageDep,
+) -> LogoOut:
+    kit = brand_kit_service.get_brand_kit(session, user, brand_kit_id)
+    name = payload.brand_name or kit.name
+    result = brand_logo.generate_svg(
+        name,
+        accent=payload.accent or kit.primary_color or "#F97316",
+        style=payload.style,
+        llm=get_llm_provider(),
+    )
+    kit, asset = brand_logo.store_logo(
+        session, user, brand_kit_id=brand_kit_id, result=result, storage=storage
+    )
+    return LogoOut(
+        brand_kit_id=kit.id,
+        asset_id=asset.id,
+        provider=result.provider,
+        preview=brand_logo.svg_data_url(result.svg),
     )

@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, Loader2 } from "lucide-react";
+import { Check, Loader2, Sparkles } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 
 import { AppShell } from "@/components/app-shell";
@@ -27,6 +27,19 @@ export default function BrandKitPage() {
   const [font, setFont] = useState("Inter");
   const [preset, setPreset] = useState(PRESETS[0]);
   const [logoPosition, setLogoPosition] = useState(LOGO_POSITIONS[0]);
+  const [logoPreview, setLogoPreview] = useState<string | null>(null);
+  const [logoBusy, setLogoBusy] = useState(false);
+
+  async function generateLogo() {
+    if (!kit) return;
+    setLogoBusy(true);
+    try {
+      const result = await api.brandKits.generateLogo(kit.id, { brand_name: name });
+      setLogoPreview(result.preview);
+    } finally {
+      setLogoBusy(false);
+    }
+  }
   const [glossary, setGlossary] = useState("");
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
@@ -182,6 +195,29 @@ export default function BrandKitPage() {
                     </option>
                   ))}
                 </select>
+              </div>
+
+              <div className="space-y-2 rounded-xl border border-line/70 bg-elevated/40 p-3">
+                <div className="flex items-center justify-between gap-3">
+                  <Label>{t("brandKit.logoTitle")}</Label>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    disabled={logoBusy || !kit}
+                    onClick={() => void generateLogo()}
+                  >
+                    {logoBusy ? <Loader2 size={13} className="animate-spin" /> : <Sparkles size={13} />}
+                    {t("brandKit.generateLogo")}
+                  </Button>
+                </div>
+                {logoPreview ? (
+                  <div className="flex items-center gap-3">
+                    <img src={logoPreview} alt="logo" className="h-14 w-14 rounded-lg bg-canvas" />
+                    <p className="text-xs text-muted">{t("brandKit.logoHint")}</p>
+                  </div>
+                ) : (
+                  <p className="text-xs text-muted">{t("brandKit.logoEmpty")}</p>
+                )}
               </div>
 
               <div className="space-y-1.5">

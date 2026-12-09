@@ -1,0 +1,196 @@
+"""Генерация логотипа бренда в SVG (ТЗ §8: Brand Kit).
+
+Логотип нужен для burn-in в роликах. Модель рисует SVG по названию и стилю, а если
+провайдер недоступен или вернул мусор — генерируется детерминированная монограмма.
+Генерация никогда не ломает запрос: Brand Kit остаётся рабочим даже без LLM.
+"""
+
+from __future__ import annotations
+
+import html
+import re
+import uuid
+from dataclasses import dataclass
+
+from sqlalchemy.orm import Session
+
+from app.adapters.storage.base import Storage
+from app.core.errors import AppError
+from app.db.models.brand_kit import BrandKit
+from app.db.models.media import MediaAsset
+from app.db.models.user import User
+from app.services.brand_kits import get_brand_kit
+
+MAX_SVG_BYTES = 200_000
+
+STYLE_HINTS = {
+    "minimal": "flat vector, single accent colour, no gradients, generous whitespace",
+    "bold": "heavy geometric shape, high contrast, confident lettering",
+    "tech": "gradient from accent colour to a darker tint, subtle grid or node motif",
+}
+
+SYSTEM_PROMPT = """You design production-ready SVG logos.
+
+Rules:
+1. Return a single <svg> element with viewBox="0 0 512 512" and explicit width/height 512.
+2. No <script>, no external references, no embedded raster images, no <foreignObject>.
+3. The logo must be legible at 64 px: simple shapes, one accent colour family.
+4. Use only these elements: svg, g, path, rect, circle, ellipse, polygon, text with
+   font-family="Arial, sans-serif".
+5. Respond with JSON: {"svg": "<svg ...>...</svg>"} and nothing else."""
+
+
+@dataclass(frozen=True, slots=True)
+class LogoResult:
+    svg: bytes
+    provider: str
+
+
+def _initials(brand_name: str) -> str:
+    words = [word for word in re.split(r"[\s\-_]+", brand_name.strip()) if word]
+    if not words:
+        return "ML"
+    if len(words) == 1:
+        return words[0][:2].upper()
+    return (words[0][0] + words[1][0]).upper()
+
+
+def monogram_svg(brand_name: str, accent: str = "#F97316", style: str = "minimal") -> bytes:
+    """Детерминированный запасной логотип: монограмма в скруглённом квадрате."""
+    letters = html.escape(_initials(brand_name), quote=True)
+    accent = accent if re.fullmatch(r"#[0-9A-Fa-f]{6}", accent or "") else "#F97316"
+    radius = 96 if style != "bold" else 44
+    weight = 800 if style in {"bold", "tech"} else 700
+    svg = (
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" '
+        'width="512" height="512">'
+        f'<rect width="512" height="512" rx="{radius}" fill="{accent}"/>'
+        '<text x="50%" y="52%" dominant-baseline="middle" text-anchor="middle" '
+        f'fill="#0B0C10" font-family="Arial, sans-serif" font-size="196" font-weight="{weight}" '
+        f'letter-spacing="4">{letters}</text>'
+        "</svg>"
+    )
+    return svg.encode("utf-8")
+
+
+def _sanitize(raw: str) -> bytes | None:
+    """Оставляет только безопасный SVG: без скриптов, ссылок и внешних включений."""
+    start = raw.find("<svg")
+    end = raw.rfind("</svg>")
+    if start == -1 or end == -1:
+        return None
+    svg = raw[start : end + len("</svg>")]
+    lowered = svg.lower()
+    forbidden = (
+        "<script",
+        "javascript:",
+        "onload=",
+        "onerror=",
+        "<foreignobject",
+        "<image",
+        "href=",
+    )
+    if any(token in lowered for token in forbidden):
+        return None
+    if not svg.startswith("<svg") or "viewBox" not in svg:
+        return None
+    data = svg.encode("utf-8")
+    if len(data) > MAX_SVG_BYTES:
+        return None
+    return data
+
+
+def generate_svg(
+    brand_name: str,
+    *,
+    accent: str = "#F97316",
+    style: str = "minimal",
+    llm=None,
+) -> LogoResult:
+    """Пробует модель, затем монограмму. Возвращает готовые байты SVG."""
+    hint = STYLE_HINTS.get(style, STYLE_HINTS["minimal"])
+    prompt = (
+        f"Brand name: {brand_name}\nAccent colour: {accent}\nStyle: {hint}\n"
+        "Design a logo mark: the accent colour may dominate, text is optional."
+    )
+    if llm is not None:
+        try:
+            raw = llm.complete_json(
+                system_prompt=SYSTEM_PROMPT,
+                user_prompt=prompt,
+                json_schema=None,
+                max_tokens=1500,
+            )
+            candidate = raw.get("svg") if isinstance(raw, dict) else None
+            if isinstance(candidate, str):
+                cleaned = _sanitize(candidate)
+                if cleaned is not None:
+                    return LogoResult(svg=cleaned, provider=getattr(llm, "name", "llm"))
+        except Exception:  # noqa: BLE001 - любой сбой провайдера не должен ломать бренд-кит
+            pass
+    return LogoResult(svg=monogram_svg(brand_name, accent=accent, style=style), provider="monogram")
+
+
+def store_logo(
+    session: Session,
+    user: User,
+    *,
+    brand_kit_id: str,
+    result: LogoResult,
+    storage: Storage,
+) -> tuple[BrandKit, MediaAsset]:
+    """Сохраняет SVG как ресурс и привязывает к бренд-киту."""
+    kit = get_brand_kit(session, user, brand_kit_id)
+    asset_id = str(uuid.uuid4())
+    storage_key = f"{kit.workspace_id}/logos/{asset_id}.svg"
+    import tempfile
+    from pathlib import Path
+
+    with tempfile.TemporaryDirectory(prefix="logo-") as temp_dir:
+        local = Path(temp_dir) / "logo.svg"
+        local.write_bytes(result.svg)
+        storage.put_file(local, storage_key)
+
+    asset = MediaAsset(
+        id=asset_id,
+        workspace_id=kit.workspace_id,
+        project_id=None,
+        asset_type="logo",
+        status="ready",
+        storage_key=storage_key,
+        original_filename=f"{brand_kit_id}-logo.svg",
+        safe_filename="logo.svg",
+        mime_type="image/svg+xml",
+        size_bytes=len(result.svg),
+    )
+    session.add(asset)
+    kit.logo_asset_id = asset_id
+    session.commit()
+    session.refresh(asset)
+    session.refresh(kit)
+    return kit, asset
+
+
+def svg_data_url(svg: bytes) -> str:
+    import base64
+
+    return f"data:image/svg+xml;base64,{base64.b64encode(svg).decode('ascii')}"
+
+
+__all__ = [
+    "LogoResult",
+    "generate_svg",
+    "monogram_svg",
+    "store_logo",
+    "svg_data_url",
+    "STYLE_HINTS",
+]
+
+
+def _guard_storage(storage: Storage) -> None:
+    if not hasattr(storage, "put_bytes"):
+        raise AppError(
+            code="storage_unsupported",
+            message="This storage does not support logo generation.",
+            status_code=500,
+        )
