@@ -139,16 +139,26 @@ def store_logo(
     result: LogoResult,
     storage: Storage,
 ) -> tuple[BrandKit, MediaAsset]:
-    """Сохраняет SVG как ресурс и привязывает к бренд-киту."""
+    """Сохраняет логотип как ресурс и привязывает к бренд-киту.
+
+    FFmpeg не умеет SVG, поэтому перед сохранением растеризуем его в PNG через Remotion.
+    Если графика недоступна, остаётся SVG: логотип всё равно сохранится.
+    """
     kit = get_brand_kit(session, user, brand_kit_id)
     asset_id = str(uuid.uuid4())
-    storage_key = f"{kit.workspace_id}/logos/{asset_id}.svg"
     import tempfile
     from pathlib import Path
 
+    raster = rasterize(svg_data_url(result.svg))
+    if raster is not None:
+        payload, suffix, mime = raster, "png", "image/png"
+    else:
+        payload, suffix, mime = result.svg, "svg", "image/svg+xml"
+    storage_key = f"{kit.workspace_id}/logos/{asset_id}.{suffix}"
+
     with tempfile.TemporaryDirectory(prefix="logo-") as temp_dir:
-        local = Path(temp_dir) / "logo.svg"
-        local.write_bytes(result.svg)
+        local = Path(temp_dir) / f"logo.{suffix}"
+        local.write_bytes(payload)
         storage.put_file(local, storage_key)
 
     asset = MediaAsset(
@@ -158,10 +168,10 @@ def store_logo(
         asset_type="logo",
         status="ready",
         storage_key=storage_key,
-        original_filename=f"{brand_kit_id}-logo.svg",
-        safe_filename="logo.svg",
-        mime_type="image/svg+xml",
-        size_bytes=len(result.svg),
+        original_filename=f"{brand_kit_id}-logo.{suffix}",
+        safe_filename=f"logo.{suffix}",
+        mime_type=mime,
+        size_bytes=len(payload),
     )
     session.add(asset)
     kit.logo_asset_id = asset_id
@@ -194,3 +204,36 @@ def _guard_storage(storage: Storage) -> None:
             message="This storage does not support logo generation.",
             status_code=500,
         )
+
+
+def rasterize(svg_data: str, size: int = 512) -> bytes | None:
+    """SVG → PNG через Remotion renderStill. None, если графика недоступна."""
+    from app.services.motion import remotion
+
+    node = remotion.node_binary()
+    script = remotion.MOTION_DIR / "scripts" / "render-logo.mjs"
+    if node is None or not script.is_file() or not (remotion.MOTION_DIR / "node_modules").is_dir():
+        return None
+    import json
+    import subprocess
+    import tempfile
+    from pathlib import Path
+
+    with tempfile.TemporaryDirectory(prefix="logo-png-") as temp_dir:
+        props_path = Path(temp_dir) / "props.json"
+        out_path = Path(temp_dir) / "logo.png"
+        props_path.write_text(json.dumps({"svg": svg_data, "size": size}), encoding="utf-8")
+        try:
+            completed = subprocess.run(  # noqa: S603 - фиксированный список аргументов
+                [node, str(script), str(out_path), "--props", str(props_path)],
+                capture_output=True,
+                timeout=180,
+                check=False,
+                cwd=str(remotion.MOTION_DIR),
+                text=True,
+            )
+        except (OSError, subprocess.SubprocessError):
+            return None
+        if completed.returncode != 0 or not out_path.is_file():
+            return None
+        return out_path.read_bytes()

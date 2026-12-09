@@ -16,7 +16,7 @@ const propsArg = propsFlag !== -1 ? process.argv[propsFlag + 1] : process.argv[3
 const inputProps = !propsArg
   ? {}
   : propsArg.endsWith(".json")
-    ? JSON.parse(fs.readFileSync(propsArg, "utf8"))
+    ? JSON.parse(fs.readFileSync(propsArg, "utf8").replace(/^\uFEFF/, ""))
     : JSON.parse(propsArg);
 
 // Бандл пересобирается только при изменении исходников: сборка Chromium-страницы дорогая.
