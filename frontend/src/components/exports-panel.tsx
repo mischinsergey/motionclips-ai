@@ -48,16 +48,15 @@ export function ExportsPanel({ projectId }: { projectId: string }) {
     void load();
   }, [load]);
 
-  // Пока что-то рендерится — опрашиваем очередь, чтобы прогресс был виден.
+  // Очередь опрашивается всегда: принятый клип должен появиться здесь без перезагрузки
+  // страницы. Во время рендера опрос чаще, чтобы прогресс шёл плавно.
   useEffect(() => {
     const active = queue.some((item) => item.state === "rendering");
     if (timer.current) {
       clearInterval(timer.current);
       timer.current = null;
     }
-    if (active) {
-      timer.current = setInterval(() => void load(), 1500);
-    }
+    timer.current = setInterval(() => void load(), active ? 1500 : 3000);
     return () => {
       if (timer.current) clearInterval(timer.current);
     };
