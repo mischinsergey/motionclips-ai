@@ -19,10 +19,12 @@ from app.db.models.clip import ClipCandidate
 from app.db.models.media import ASSET_READY, ASSET_SOURCE_VIDEO, MediaAsset
 from app.db.models.project import Project
 from app.db.models.transcript import Transcript
+from app.services.brand_logo import brand_logo_data_url
 from app.services.motion.captions import CaptionWord, build_ass, caption_line_count
 from app.services.motion.composition import build_clip_composition, check_safe_area
 from app.services.motion.overlays import build_overlays
 from app.services.motion.presets import get_preset, scaled
+from app.services.motion.remotion import build_request, render_overlay
 from app.services.preview_render import (
     PreviewRenderError,
     preview_size,
@@ -172,13 +174,32 @@ def render_clip_preview(
             brand_kit_id=project.brand_kit_id,
         )
 
-        overlay_plan = build_overlays(
+        # Превью использует тот же графический слой, что и экспорт: логотип и карточки
+        # должны быть видны до финального рендера.
+        brand = session.get(BrandKit, project.brand_kit_id) if project.brand_kit_id else None
+        overlay_request = build_request(
             preset=preset,
+            title=clip.title or "",
+            brand=brand.name if brand else None,
             width=target_w,
             height=target_h,
-            title=clip.title or "",
+            fps=int(round(source_asset.fps or 30)),
             duration_ms=clip.end_ms - clip.start_ms,
-            work_dir=work_dir,
+            logo_data_url=brand_logo_data_url(session, storage, brand),
+            text="",
+        )
+        overlay_video = render_overlay(overlay_request, work_dir)
+        overlay_plan = (
+            None
+            if overlay_video is not None
+            else build_overlays(
+                preset=preset,
+                width=target_w,
+                height=target_h,
+                title=clip.title or "",
+                duration_ms=clip.end_ms - clip.start_ms,
+                work_dir=work_dir,
+            )
         )
 
         destination = work_dir / "preview.mp4"
@@ -191,6 +212,7 @@ def render_clip_preview(
             has_audio=bool(source_asset.audio_streams),
             captions_path=captions_file,
             overlay_filters=overlay_plan.filters if overlay_plan else None,
+            overlay_video=overlay_video,
             work_dir=work_dir,
         )
 

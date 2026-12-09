@@ -54,8 +54,8 @@ def test_moments_become_cards_at_the_right_frames():
     ]
     cards = moments_to_cards(moments, duration_frames=300, duration_ms=10000, fps=30)
     assert len(cards) == 2
-    # 3000 мс из 10000 при 300 кадрах = кадр 90.
-    assert cards[0].from_frame == 90
+    # 3000 мс из 10000 при 300 кадрах = кадр 90 плюс сдвиг 0,3 с (9 кадров).
+    assert cards[0].from_frame == 99
     assert cards[0].type == "number"
     assert cards[1].type == "quote"
     assert cards[0].to_frame > cards[0].from_frame

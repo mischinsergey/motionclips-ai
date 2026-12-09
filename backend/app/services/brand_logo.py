@@ -237,3 +237,21 @@ def rasterize(svg_data: str, size: int = 512) -> bytes | None:
         if completed.returncode != 0 or not out_path.is_file():
             return None
         return out_path.read_bytes()
+
+
+def brand_logo_data_url(session, storage, brand) -> str | None:
+    """Логотип бренд-кита как data URL для графического слоя."""
+    from app.db.models.media import MediaAsset
+
+    if brand is None or not getattr(brand, "logo_asset_id", None):
+        return None
+    asset = session.get(MediaAsset, brand.logo_asset_id)
+    if asset is None:
+        return None
+    try:
+        path = storage.local_path(asset.storage_key)
+    except Exception:  # noqa: BLE001 - отсутствующий логотип не должен ломать рендер
+        return None
+    from app.services.motion.remotion import logo_data_url as _to_data_url
+
+    return _to_data_url(path)

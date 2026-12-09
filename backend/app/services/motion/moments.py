@@ -30,7 +30,14 @@ Rules:
 4. Text on screen is short: at most 80 characters. Keep the speaker's exact words.
 5. Skip filler, greetings and anything without a concrete claim.
 6. Respond with JSON: {"moments": [{"time_ms": 1200, "kind": "number",
-   "text": "8 тысяч долларов"}]}"""
+   "text": "8 тысяч долларов"}]}
+
+Examples:
+- "мы вложили 8 тысяч долларов" -> {"time_ms": 1200, "kind": "number", "text": "8 тысяч долларов"}
+- "во-первых снимаем, во-вторых монтируем" -> {"time_ms": 4000, "kind": "list",
+  "text": "снимаем\\nмонтируем"}
+- "раньше это стоило дорого, теперь дешевле" -> {"time_ms": 7000, "kind": "comparison",
+  "text": "раньше дорого | теперь дешевле"}"""
 
 
 def build_user_prompt(text: str, duration_ms: int, title: str) -> str:
@@ -118,6 +125,8 @@ def moments_to_cards(
     window = max(24, int(fps * 2.4))
     for moment in moments:
         start = int(round(moment["time_ms"] / max(1, duration_ms) * duration_frames))
+        # Сдвиг на 0,3 с: карточка успевает проявиться, а не вспыхивает на первом кадре.
+        start = start + int(round(fps * 0.3))
         start = max(0, min(duration_frames - window - 6, start))
         kind = moment["kind"]
         if kind == "number":

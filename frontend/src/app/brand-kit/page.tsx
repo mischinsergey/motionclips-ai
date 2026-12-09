@@ -29,12 +29,16 @@ export default function BrandKitPage() {
   const [logoPosition, setLogoPosition] = useState(LOGO_POSITIONS[0]);
   const [logoPreview, setLogoPreview] = useState<string | null>(null);
   const [logoBusy, setLogoBusy] = useState(false);
+  const [logoStyle, setLogoStyle] = useState("minimal");
 
   async function generateLogo() {
     if (!kit) return;
     setLogoBusy(true);
     try {
-      const result = await api.brandKits.generateLogo(kit.id, { brand_name: name });
+      const result = await api.brandKits.generateLogo(kit.id, {
+        brand_name: name,
+        style: logoStyle,
+      });
       setLogoPreview(result.preview);
     } finally {
       setLogoBusy(false);
