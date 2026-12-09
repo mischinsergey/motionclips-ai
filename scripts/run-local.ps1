@@ -60,9 +60,36 @@ if (-not (Test-Path $python)) {
     throw "Python environment not found: $python. Create it with: python -m venv --system-site-packages .venv"
 }
 if (Test-Path $stateFile) {
-    Write-Host 'The stack looks already running. Stop it: .\scripts\run-local.ps1 -Stop'
+    # Файл состояния может остаться от прошлого запуска: проверяем, живы ли процессы.
+    $previous = Get-Content -Raw $stateFile | ConvertFrom-Json
+    $alive = @()
+    foreach ($entry in $previous.processes) {
+        if (Get-Process -Id $entry.pid -ErrorAction SilentlyContinue) { $alive += $entry }
+    }
+    if ($alive.Count -gt 0) {
+        Write-Host 'The stack looks already running:'
+        foreach ($entry in $alive) { Write-Host "  $($entry.name) (pid $($entry.pid))" }
+        Write-Host 'Stop it: .\scripts\run-local.ps1 -Stop'
+        exit 1
+    }
+    Write-Host 'Cleaning up state from a previous run (its processes are gone).'
+    Remove-Item $stateFile -Force -ErrorAction SilentlyContinue
+}
+
+# Порт API может быть занят другим приложением: подбираем свободный и передаём его фронтенду.
+$requestedApiPort = $ApiPort
+$webBusy = Get-NetTCPConnection -LocalPort $WebPort -State Listen -ErrorAction SilentlyContinue
+if ($webBusy) {
+    Write-Host "Port $WebPort is already in use by pid $($webBusy[0].OwningProcess). Stop that process first."
     exit 1
 }
+while ($ApiPort -lt ($requestedApiPort + 20)) {
+    $busy = Get-NetTCPConnection -LocalPort $ApiPort -State Listen -ErrorAction SilentlyContinue
+    if (-not $busy) { break }
+    Write-Host "Port $ApiPort is busy, trying $($ApiPort + 1)..."
+    $ApiPort++
+}
+$env:NEXT_PUBLIC_API_BASE_URL = "http://127.0.0.1:$ApiPort"
 
 New-Item -ItemType Directory -Force -Path $logDir | Out-Null
 if (-not (Test-Path (Join-Path $backend '.env'))) {
@@ -91,30 +118,30 @@ $env:PATH = "$(Split-Path -Parent $pnpm.Node);$env:PATH"
 $started = @()
 
 Write-Host 'Starting API...'
-$apiCommand = "`"$python`" -m uvicorn app.main:app --host 127.0.0.1 --port $ApiPort > `"$logDir\api.out.log`" 2>&1"
-$api = Start-Process -FilePath 'cmd.exe' -ArgumentList '/c', $apiCommand -WorkingDirectory $backend -WindowStyle Hidden -PassThru
+$api = Start-Process -FilePath $python `
+    -ArgumentList '-m', 'uvicorn', 'app.main:app', '--host', '127.0.0.1', '--port', $ApiPort `
+    -WorkingDirectory $backend -WindowStyle Hidden -PassThru
 $started += @{ name = 'api'; pid = $api.Id }
 
 Write-Host 'Starting worker...'
-$workerCommand = "`"$python`" -m app.worker > `"$logDir\worker.out.log`" 2>&1"
-$worker = Start-Process -FilePath 'cmd.exe' -ArgumentList '/c', $workerCommand -WorkingDirectory $backend -WindowStyle Hidden -PassThru
+$worker = Start-Process -FilePath $python -ArgumentList '-m', 'app.worker' `
+    -WorkingDirectory $backend -WindowStyle Hidden -PassThru
 $started += @{ name = 'worker'; pid = $worker.Id }
 
 if ($BuildWeb) {
-    Write-Host 'Building the web UI...'
+    Write-Host 'Building the web UI (this takes a minute)...'
     Push-Location $frontend
     try {
-        $buildCommand = "`"$($pnpm.Node)`" `"$($pnpm.Script)`" build > `"$logDir\web.build.log`" 2>&1"
-        $build = Start-Process -FilePath 'cmd.exe' -ArgumentList '/c', $buildCommand -WorkingDirectory $frontend -WindowStyle Hidden -Wait -PassThru
-        if ($build.ExitCode -ne 0) { throw "Web build failed, see $logDir\web.build.log" }
+        & $pnpm.Node $pnpm.Script build | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw 'Web build failed. Run "pnpm build" in frontend to see the error.' }
     }
     finally { Pop-Location }
 }
 
 Write-Host 'Starting the web UI...'
 $webScript = if ($BuildWeb) { 'start' } else { 'dev' }
-$webCommand = "`"$($pnpm.Node)`" `"$($pnpm.Script)`" $webScript > `"$logDir\web.out.log`" 2>&1"
-$web = Start-Process -FilePath 'cmd.exe' -ArgumentList '/c', $webCommand -WorkingDirectory $frontend -WindowStyle Hidden -PassThru
+$web = Start-Process -FilePath $pnpm.Node -ArgumentList (@($pnpm.Script) + $webScript) `
+    -WorkingDirectory $frontend -WindowStyle Hidden -PassThru
 $started += @{ name = 'web'; pid = $web.Id }
 @{ processes = $started; startedAt = (Get-Date).ToString('o') } |
     ConvertTo-Json -Depth 4 | Set-Content -Path $stateFile -Encoding UTF8
