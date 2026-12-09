@@ -1,5 +1,6 @@
 import { ApiError, request, uploadPart } from "./api";
 import type {
+  ExportQueueItem,
   ExportRecord,
   UsageSummary,
   ClaimDigest,
@@ -157,6 +158,10 @@ export const api = {
         method: "POST",
         body: clipIds && clipIds.length > 0 ? { clip_ids: clipIds } : {},
       }),
+    queue: (projectId: string) =>
+      request<ExportQueueItem[]>(`/projects/${projectId}/export-queue`),
+    remove: (exportId: string) =>
+      request<{ deleted: boolean }>(`/exports/${exportId}`, { method: "DELETE" }),
     list: (projectId: string) =>
       request<ExportRecord[]>(`/projects/${projectId}/exports`),
     zip: (projectId: string) =>

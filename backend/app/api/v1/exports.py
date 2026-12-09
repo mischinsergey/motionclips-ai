@@ -245,3 +245,11 @@ def export_zip(
     project = get_project_for_user(session, user, project_id)
     record = exports_service.build_project_zip(session, project=project, storage=storage)
     return _to_out(record)
+
+@router.get(
+    "/projects/{project_id}/export-queue",
+    summary="Очередь экспорта: принятые клипы и статус их рендера",
+)
+def get_export_queue(project_id: str, user: CurrentUser, session: SessionDep) -> list[dict]:
+    project = get_project_for_user(session, user, project_id)
+    return exports_service.export_queue(session, project)

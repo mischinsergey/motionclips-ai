@@ -304,3 +304,62 @@ def build_project_zip(
         return record
     finally:
         shutil.rmtree(work_dir, ignore_errors=True)
+
+def export_queue(session: Session, project) -> list[dict]:
+    """Очередь экспорта: принятые клипы с их статусом рендера (ТЗ §9.3).
+
+    Клип попадает сюда сразу после принятия: «Принять» не рендерит, а только ставит в очередь.
+    Статус берётся из последнего задания рендера по этому клипу.
+    """
+    from app.db.models.job import Job
+
+    clips = accepted_clips(session, project.id)
+    exports = {
+        row.clip_id: row
+        for row in session.scalars(
+            select(ExportAsset).where(
+                ExportAsset.project_id == project.id, ExportAsset.codec != "zip"
+            )
+        )
+    }
+    jobs = list(
+        session.scalars(
+            select(Job)
+            .where(Job.project_id == project.id, Job.task_type == "clip.render_export")
+            .order_by(Job.created_at.desc())
+        )
+    )
+    latest: dict[str, Job] = {}
+    for job in jobs:
+        clip_id = (job.payload_json or {}).get("clip_id")
+        if clip_id and clip_id not in latest:
+            latest[clip_id] = job
+
+    items = []
+    for clip in clips:
+        job = latest.get(clip.id)
+        export = exports.get(clip.id)
+        if export is not None:
+            state = "ready"
+        elif job is not None and job.status in {"queued", "running"}:
+            state = "rendering"
+        elif job is not None and job.status == "failed":
+            state = "failed"
+        else:
+            state = "idle"
+        items.append(
+            {
+                "clip_id": clip.id,
+                "title": clip.title or "",
+                "start_ms": clip.start_ms,
+                "end_ms": clip.end_ms,
+                "duration_ms": clip.end_ms - clip.start_ms,
+                "state": state,
+                "progress": int(job.progress) if job is not None and state == "rendering" else 0,
+                "job_id": job.id if job is not None else None,
+                "error": job.error_code if state == "failed" and job else None,
+                "export_id": export.id if export is not None else None,
+                "export_size": export.file_size if export is not None else 0,
+            }
+        )
+    return items

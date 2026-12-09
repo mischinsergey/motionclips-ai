@@ -154,3 +154,35 @@ def test_zip_requires_exports(client, export_setup):
     response = client.post(f"/api/v1/projects/{project['id']}/exports/zip", headers=headers)
     assert response.status_code == 422
     assert response.json()["error"]["code"] == "no_exports"
+
+
+def test_export_queue_lists_accepted_clips_and_render_state(client, export_setup):
+    headers, _workspace, project, clip = export_setup
+
+    queue = client.get(f"/api/v1/projects/{project['id']}/export-queue", headers=headers)
+    assert queue.status_code == 200, queue.text
+    items = queue.json()
+    assert len(items) == 1
+    assert items[0]["clip_id"] == clip["id"]
+    assert items[0]["state"] == "idle", "принятие клипа не запускает рендер"
+    assert items[0]["export_id"] is None
+
+    client.post(f"/api/v1/clip-candidates/{clip['id']}/render", headers=headers)
+    rendering = client.get(f"/api/v1/projects/{project['id']}/export-queue", headers=headers).json()
+    assert rendering[0]["state"] == "rendering"
+    assert rendering[0]["job_id"]
+
+    assert run_once() is True
+    ready = client.get(f"/api/v1/projects/{project['id']}/export-queue", headers=headers).json()
+    assert ready[0]["state"] == "ready"
+    assert ready[0]["export_id"]
+    assert ready[0]["export_size"] > 0
+
+
+def test_rejected_clip_leaves_the_export_queue(client, export_setup):
+    headers, _workspace, project, clip = export_setup
+    client.patch(
+        f"/api/v1/clip-candidates/{clip['id']}", headers=headers, json={"status": "rejected"}
+    )
+    items = client.get(f"/api/v1/projects/{project['id']}/export-queue", headers=headers).json()
+    assert items == []

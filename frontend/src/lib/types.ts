@@ -307,3 +307,16 @@ export interface Storyboard {
   total_duration_ms: number;
   scenes: StoryboardScene[];
 }
+export interface ExportQueueItem {
+  clip_id: string;
+  title: string;
+  start_ms: number;
+  end_ms: number;
+  duration_ms: number;
+  state: "idle" | "rendering" | "ready" | "failed";
+  progress: number;
+  job_id: string | null;
+  error: string | null;
+  export_id: string | null;
+  export_size: number;
+}
