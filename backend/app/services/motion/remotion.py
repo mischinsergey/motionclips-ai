@@ -7,8 +7,10 @@ Remotion рисует композицию в ProRes 4444 с альфа-кана
 
 from __future__ import annotations
 
+import base64
 import json
 import logging
+import re
 import shutil
 import subprocess
 import tempfile
@@ -23,6 +25,13 @@ logger = logging.getLogger(__name__)
 MOTION_DIR = Path(__file__).resolve().parents[4] / "motion"
 RENDER_SCRIPT = MOTION_DIR / "scripts" / "render-overlay.mjs"
 RENDER_TIMEOUT_SECONDS = 300
+
+NUMBER_RE = re.compile(
+    r"(\d[\d\s.,]*)\s*(%|процент\w*|доллар\w*|тысяч\w*|миллион\w*|млн|рубл\w*|₽|\$|дн\w*|час\w*|мин\w*|сек\w*)",
+    re.IGNORECASE,
+)
+LIST_MARKERS = ("во-первых", "во-вторых", "в-третьих", "1.", "2.", "3.", "первое", "второе")
+COMPARISON_MARKERS = ("было", "стало")
 
 
 @dataclass(frozen=True, slots=True)
@@ -76,6 +85,76 @@ class OverlayRequest:
         }
 
 
+def clip_text(session, clip) -> str:
+    """Текст транскрипта внутри границ клипа: источник данных для карточек."""
+    if not getattr(clip, "transcript_id", None):
+        return clip.title or ""
+    from sqlalchemy import select
+
+    from app.db.models.transcript import TranscriptSegment
+
+    segments = session.scalars(
+        select(TranscriptSegment)
+        .where(
+            TranscriptSegment.transcript_id == clip.transcript_id,
+            TranscriptSegment.end_ms > clip.start_ms,
+            TranscriptSegment.start_ms < clip.end_ms,
+        )
+        .order_by(TranscriptSegment.start_ms)
+    )
+    return " ".join(segment.text.strip() for segment in segments)
+
+
+def build_cards(text: str, *, duration_frames: int, fps: int) -> list[OverlayCardSpec]:
+    """Карточки §7.5 из содержания клипа: число, перечисление или сравнение."""
+    cards: list[OverlayCardSpec] = []
+    window = max(24, int(fps * 2.6))
+    slot = max(1, duration_frames // 3)
+    limit = duration_frames - 12
+
+    match = NUMBER_RE.search(text)
+    if match:
+        before = text[max(0, match.start() - 48) : match.start()]
+        label = before.split(".")[-1].strip()[-48:]
+        cards.append(
+            OverlayCardSpec(
+                type="number",
+                title=label or "Цифра из ролика",
+                body=match.group(0).strip()[:24],
+                from_frame=slot,
+                to_frame=min(limit, slot + window),
+            )
+        )
+
+    lowered = text.lower()
+    if any(marker in lowered for marker in LIST_MARKERS):
+        parts = [part.strip(" .;") for part in re.split(r"[.;\n]", text) if len(part.strip()) > 12]
+        items = [part[:44] for part in parts[:3]]
+        if len(items) >= 2:
+            cards.append(
+                OverlayCardSpec(
+                    type="list",
+                    title="Что важно",
+                    body="\n".join(items),
+                    from_frame=slot * 2,
+                    to_frame=min(limit, slot * 2 + window),
+                )
+            )
+
+    if all(marker in lowered for marker in COMPARISON_MARKERS):
+        before, _, after = text.partition("стало")
+        cards.append(
+            OverlayCardSpec(
+                type="comparison",
+                title="",
+                body=f"{before[-60:].strip()} | {after[:60].strip()}",
+                from_frame=slot,
+                to_frame=min(limit, slot + window),
+            )
+        )
+    return cards
+
+
 def build_request(
     *,
     preset: MotionPreset,
@@ -87,11 +166,13 @@ def build_request(
     duration_ms: int,
     logo_data_url: str | None = None,
     cta_text: str = "Смотреть полностью",
+    text: str = "",
 ) -> OverlayRequest:
-    """Собирает параметры композиции. Карточка-заголовок ставится в первой трети клипа."""
+    """Собирает параметры композиции. Карточки выводятся из текста клипа."""
     duration_frames = max(30, int(round(duration_ms / 1000 * fps)))
-    cards: list[OverlayCardSpec] = []
     clean_title = " ".join((title or "").split())
+    cards: list[OverlayCardSpec] = []
+
     if clean_title:
         start = int(duration_frames * 0.18)
         cards.append(
@@ -103,6 +184,8 @@ def build_request(
                 to_frame=min(duration_frames - 10, start + int(fps * 2.5)),
             )
         )
+    cards.extend(build_cards(text, duration_frames=duration_frames, fps=fps))
+
     return OverlayRequest(
         title=clean_title[:80],
         accent=preset.accent_color,
@@ -177,8 +260,6 @@ def logo_data_url(path: Path) -> str | None:
         if suffix == "svg"
         else f"image/{'jpeg' if suffix in {'jpg', 'jpeg'} else suffix}"
     )
-    import base64
-
     return f"data:{mime};base64,{base64.b64encode(raw).decode('ascii')}"
 
 
@@ -191,7 +272,9 @@ __all__ = [
     "OverlayCardSpec",
     "OverlayRequest",
     "available",
+    "build_cards",
     "build_request",
+    "clip_text",
     "logo_data_url",
     "node_binary",
     "render_overlay",

@@ -31,3 +31,4 @@ Thumbs.db
 motion/node_modules/
 motion/out/
 motion/props.json
+motion/.bundle/

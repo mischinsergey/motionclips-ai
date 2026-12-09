@@ -28,7 +28,11 @@ from app.services.clip_preview import (
 from app.services.motion.captions import build_ass, caption_line_count
 from app.services.motion.composition import build_clip_composition, check_safe_area
 from app.services.motion.overlays import build_overlays
-from app.services.motion.remotion import build_request, logo_data_url, render_overlay
+from app.services.motion.remotion import (
+    build_request,
+    logo_data_url,
+    render_overlay,
+)
 from app.services.preview_render import (
     PreviewRenderError,
     preview_size,

@@ -13,6 +13,12 @@ export const RemotionRoot: React.FC = () => {
       width={defaultOverlayProps.width}
       height={defaultOverlayProps.height}
       defaultProps={defaultOverlayProps}
+      calculateMetadata={({ props }) => ({
+        durationInFrames: props.durationInFrames,
+        fps: props.fps,
+        width: props.width,
+        height: props.height,
+      })}
     />
   );
 };

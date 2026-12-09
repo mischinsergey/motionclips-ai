@@ -100,10 +100,11 @@ def build_command(
     crop_filter = f"crop={crop.width}:{crop.height}:x='{expression}':y={crop.y}"
     scale_filter = f"scale={target_w}:{target_h}:flags=lanczos,setsar=1"
     filters = [crop_filter, scale_filter]
+    ass_filter = None
     if captions_file:
         # Имя файла вместо полного пути: FFmpeg на Windows ломается на «C:» в фильтре,
         # поэтому процесс запускается с рабочим каталогом, где лежит ASS.
-        filters.append(f"ass={captions_file}")
+        ass_filter = f"ass={captions_file}"
     if overlay_filters:
         # Моушен-слои идут после субтитров: плашки перекрывают текст.
         filters.extend(overlay_filters)
@@ -122,19 +123,28 @@ def build_command(
     ]
 
     if overlay_video:
-        # Графический слой Remotion: прозрачный ProRes 4444 накладывается одним проходом.
+        # Графический слой Remotion накладывается одним проходом, а субтитры рисуются
+        # ПОСЛЕ него: иначе CTA-карточка затемняет текст.
         command += ["-i", overlay_video, "-filter_complex"]
-        command.append(
+        graph = (
             f"[0:v]{','.join(filters)}[base];"
             f"[1:v]format=rgba,scale={target_w}:{target_h}[ov];"
-            f"[base][ov]overlay=0:0:format=auto[v]"
+            f"[base][ov]overlay=0:0:format=auto:eof_action=pass[comp]"
         )
-        command += ["-map", "[v]"]
+        if ass_filter:
+            graph += f";[comp]{ass_filter}[v]"
+            command.append(graph)
+            command += ["-map", "[v]"]
+        else:
+            command.append(graph.replace("[comp]", "[v]"))
+            command += ["-map", "[v]"]
         if has_audio:
             command += ["-map", "0:a?", "-c:a", "aac", "-b:a", "128k", "-shortest"]
         else:
             command += ["-an"]
     else:
+        if ass_filter:
+            filters.append(ass_filter)
         command += ["-vf", ",".join(filters)]
         if has_audio:
             command += ["-c:a", "aac", "-b:a", "128k", "-shortest"]

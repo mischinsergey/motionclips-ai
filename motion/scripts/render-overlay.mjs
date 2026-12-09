@@ -19,7 +19,23 @@ const inputProps = !propsArg
     ? JSON.parse(fs.readFileSync(propsArg, "utf8"))
     : JSON.parse(propsArg);
 
-const serveUrl = await bundle({ entryPoint: path.join(root, "src", "index.ts") });
+// Бандл пересобирается только при изменении исходников: сборка Chromium-страницы дорогая.
+const bundleDir = path.join(root, ".bundle");
+const entryMarker = path.join(bundleDir, "index.html");
+const srcMarker = path.join(root, "src");
+// Каталог src не меняет mtime при правке файлов внутри: смотрим самый свежий файл.
+const newestSrc = (dir) =>
+  fs.readdirSync(dir, { withFileTypes: true }).reduce((latest, entry) => {
+    const full = path.join(dir, entry.name);
+    const stamp = entry.isDirectory() ? newestSrc(full) : fs.statSync(full).mtimeMs;
+    return Math.max(latest, stamp);
+  }, 0);
+const needsBundle =
+  !fs.existsSync(entryMarker) ||
+  newestSrc(srcMarker) > fs.statSync(entryMarker).mtimeMs;
+const serveUrl = needsBundle
+  ? await bundle({ entryPoint: path.join(root, "src", "index.ts"), outDir: bundleDir })
+  : bundleDir;
 const composition = await selectComposition({
   serveUrl,
   id: "ClipOverlay",
