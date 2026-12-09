@@ -138,6 +138,7 @@ def store_logo(
     brand_kit_id: str,
     result: LogoResult,
     storage: Storage,
+    position: str | None = None,
 ) -> tuple[BrandKit, MediaAsset]:
     """Сохраняет логотип как ресурс и привязывает к бренд-киту.
 
@@ -149,7 +150,9 @@ def store_logo(
     import tempfile
     from pathlib import Path
 
-    raster = rasterize(svg_data_url(result.svg))
+    # Загруженный растровый файл не нужно растеризовать: он уже PNG/JPEG/WebP.
+    uploaded = result.provider == "upload" and not result.svg.lstrip().startswith(b"<svg")
+    raster = result.svg if uploaded else rasterize(svg_data_url(result.svg))
     if raster is not None:
         payload, suffix, mime = raster, "png", "image/png"
     else:
@@ -175,6 +178,8 @@ def store_logo(
     )
     session.add(asset)
     kit.logo_asset_id = asset_id
+    if position:
+        kit.logo_position = position
     session.commit()
     session.refresh(asset)
     session.refresh(kit)
@@ -255,3 +260,37 @@ def brand_logo_data_url(session, storage, brand) -> str | None:
     from app.services.motion.remotion import logo_data_url as _to_data_url
 
     return _to_data_url(path)
+
+
+def decode_upload(data_url: str) -> LogoResult:
+    """Разбирает data URL из браузера: SVG санитайзится, растр проходит как есть."""
+    if not data_url.startswith("data:") or "," not in data_url:
+        raise AppError(code="invalid_logo", message="The logo file is invalid.", status_code=400)
+    header, _, payload = data_url.partition(",")
+    mime = header[5:].split(";")[0].lower()
+    allowed = {"image/png", "image/jpeg", "image/webp", "image/svg+xml"}
+    if mime not in allowed:
+        raise AppError(
+            code="unsupported_logo_type",
+            message="Upload a PNG, JPEG, WebP or SVG logo.",
+            status_code=400,
+        )
+    import base64
+    import binascii
+
+    try:
+        raw = base64.b64decode(payload, validate=False)
+    except (ValueError, binascii.Error) as exc:
+        raise AppError(
+            code="invalid_logo", message="The logo file is invalid.", status_code=400
+        ) from exc
+    if len(raw) > 2_000_000:
+        raise AppError(
+            code="logo_too_large", message="The logo must be smaller than 2 MB.", status_code=400
+        )
+    if mime == "image/svg+xml":
+        cleaned = _sanitize(raw.decode("utf-8", errors="replace"))
+        if cleaned is None:
+            raise AppError(code="invalid_logo", message="That SVG cannot be used.", status_code=400)
+        return LogoResult(svg=cleaned, provider="upload")
+    return LogoResult(svg=raw, provider="upload")

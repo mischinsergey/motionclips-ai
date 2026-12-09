@@ -1,6 +1,6 @@
 "use client";
 
-import { FileAudio, FileImage, FileVideo, Trash2 } from "lucide-react";
+import { Download, FileAudio, FileImage, FileVideo, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 
@@ -9,6 +9,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { useAuth } from "@/lib/auth";
+import { API_BASE } from "@/lib/api";
 import { api } from "@/lib/client";
 import { formatBytes, formatDate, formatDuration } from "@/lib/cn";
 import { useI18n } from "@/lib/i18n";
@@ -43,6 +44,12 @@ export default function MediaLibraryPage() {
   useEffect(() => {
     void load();
   }, [load]);
+
+  async function download(asset: Asset) {
+    const granted = await api.assets.accessUrl(asset.id);
+    const href = granted.url.startsWith("http") ? granted.url : `${API_BASE}${granted.url}`;
+    window.open(href, "_blank", "noopener");
+  }
 
   async function remove(asset: Asset) {
     await api.assets.remove(asset.id);

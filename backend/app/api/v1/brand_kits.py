@@ -89,3 +89,40 @@ def generate_logo(
         provider=result.provider,
         preview=brand_logo.svg_data_url(result.svg),
     )
+
+
+class LogoUpload(APIModel):
+    data_url: Annotated[str, StringConstraints(max_length=3_000_000)]
+    position: Annotated[str, StringConstraints(max_length=32)] = "bottom_right"
+
+
+@router.post(
+    "/{brand_kit_id}/logo/upload",
+    response_model=LogoOut,
+    summary="Загрузить свой логотип (PNG, JPEG, WebP или SVG)",
+)
+def upload_logo(
+    brand_kit_id: str,
+    payload: LogoUpload,
+    user: CurrentUser,
+    session: SessionDep,
+    storage: StorageDep,
+) -> LogoOut:
+    kit = brand_kit_service.get_brand_kit(session, user, brand_kit_id)
+    result = brand_logo.decode_upload(payload.data_url)
+    kit, asset = brand_logo.store_logo(
+        session,
+        user,
+        brand_kit_id=kit.id,
+        result=result,
+        storage=storage,
+        position=payload.position,
+    )
+    return LogoOut(
+        brand_kit_id=kit.id,
+        asset_id=asset.id,
+        provider=result.provider,
+        preview=brand_logo.svg_data_url(result.svg)
+        if result.svg.startswith(b"<svg")
+        else payload.data_url,
+    )

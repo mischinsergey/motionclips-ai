@@ -56,3 +56,39 @@ def test_generated_logo_is_sanitised(client):
     assert _sanitize("<svg viewBox='0 0 512 512'><script>alert(1)</script></svg>") is None
     assert _sanitize("<svg viewBox='0 0 512 512'><rect width='10' height='10'/></svg>") is not None
     assert _sanitize("not a svg") is None
+
+
+PNG_DATA_URL = (
+    "data:image/png;base64,"
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg=="
+)
+
+
+def test_uploaded_logo_is_saved_and_position_applied(client):
+    headers, _workspace, kit = _setup(client, email="upload-logo@example.com")
+    response = client.post(
+        f"/api/v1/brand-kits/{kit['id']}/logo/upload",
+        headers=headers,
+        json={"data_url": PNG_DATA_URL, "position": "top_right"},
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["provider"] == "upload"
+
+    refreshed = client.get(f"/api/v1/brand-kits/{kit['id']}", headers=headers).json()
+    assert refreshed["logo_asset_id"] == body["asset_id"]
+    assert refreshed["logo_position"] == "top_right"
+
+    asset = client.get(f"/api/v1/assets/{body['asset_id']}", headers=headers).json()
+    assert asset["mime_type"] == "image/png"
+
+
+def test_upload_rejects_non_image(client):
+    headers, _workspace, kit = _setup(client, email="bad-logo@example.com")
+    response = client.post(
+        f"/api/v1/brand-kits/{kit['id']}/logo/upload",
+        headers=headers,
+        json={"data_url": "data:text/html;base64,PHNjcmlwdD4="},
+    )
+    assert response.status_code == 400
+    assert response.json()["error"]["code"] == "unsupported_logo_type"

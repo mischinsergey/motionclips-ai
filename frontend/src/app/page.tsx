@@ -128,18 +128,6 @@ export default function LandingPage() {
           </Link>
         </div>
 
-        <dl className="mx-auto mt-14 grid max-w-2xl grid-cols-3 gap-6 text-center">
-          {[
-            { value: "1080×1920", label: t("land.stat1") },
-            { value: "RU / EN", label: t("land.stat2") },
-            { value: "0", label: t("land.stat3") },
-          ].map((item) => (
-            <div key={item.label}>
-              <dt className="text-xl font-medium tracking-tight sm:text-2xl">{item.value}</dt>
-              <dd className="mt-1 text-xs text-muted">{item.label}</dd>
-            </div>
-          ))}
-        </dl>
       </section>
 
       <section id="modes" className="relative z-10 mx-auto max-w-6xl px-6 py-16">
