@@ -26,7 +26,7 @@ const FEATURES = [
   { icon: Gauge, title: "fast", body: "hero.feature.fast" },
 ];
 
-const STEPS = ["hero.step1", "hero.step2", "hero.step3"];
+const STEPS = ["land.step1", "land.step2", "land.step3", "land.step4"];
 
 export default function LandingPage() {
   const { t, locale, setLocale } = useI18n();
@@ -193,7 +193,7 @@ export default function LandingPage() {
 
       <section id="how" className="relative z-10 mx-auto max-w-6xl px-6 py-16">
         <h2 className="text-3xl font-medium tracking-tight">{t("land.howTitle")}</h2>
-        <ol className="mt-10 grid gap-3 md:grid-cols-3">
+        <ol className="mt-10 grid gap-3 md:grid-cols-2 lg:grid-cols-4">
           {STEPS.map((step, index) => (
             <li key={step} className="rounded-xl border border-white/8 bg-surface/40 p-5">
               <span className="text-xs text-violet-300">0{index + 1}</span>
