@@ -60,20 +60,30 @@ if (-not (Test-Path $python)) {
     throw "Python environment not found: $python. Create it with: python -m venv --system-site-packages .venv"
 }
 if (Test-Path $stateFile) {
-    # Файл состояния может остаться от прошлого запуска: проверяем, живы ли процессы.
+    # Проверяем каждый компонент: если хоть один умер, перезапускаем стек целиком,
+    # иначе получается «полуживое» состояние (API есть, интерфейса нет).
     $previous = Get-Content -Raw $stateFile | ConvertFrom-Json
-    $alive = @()
+    $alive = @{}
     foreach ($entry in $previous.processes) {
-        if (Get-Process -Id $entry.pid -ErrorAction SilentlyContinue) { $alive += $entry }
+        if (Get-Process -Id $entry.pid -ErrorAction SilentlyContinue) { $alive[$entry.name] = $entry.pid }
     }
-    if ($alive.Count -gt 0) {
-        Write-Host 'The stack looks already running:'
-        foreach ($entry in $alive) { Write-Host "  $($entry.name) (pid $($entry.pid))" }
-        Write-Host 'Stop it: .\scripts\run-local.ps1 -Stop'
-        exit 1
+    $allAlive = $alive.ContainsKey('api') -and $alive.ContainsKey('worker') -and $alive.ContainsKey('web')
+    if ($allAlive) {
+        Write-Host 'The stack is already running:'
+        foreach ($name in $alive.Keys) { Write-Host "  $name (pid $($alive[$name]))" }
+        Write-Host 'Stop it first: .\scripts\run-local.ps1 -Stop'
+        exit 0
     }
-    Write-Host 'Cleaning up state from a previous run (its processes are gone).'
+    Write-Host 'Previous run is incomplete (some processes are gone), restarting the stack.'
+    foreach ($name in $alive.Keys) {
+        try {
+            Stop-Process -Id $alive[$name] -Force -ErrorAction Stop
+            Write-Host "  stopped stale $name (pid $($alive[$name]))"
+        }
+        catch { Write-Host "  could not stop $name (pid $($alive[$name]))" }
+    }
     Remove-Item $stateFile -Force -ErrorAction SilentlyContinue
+    Start-Sleep -Seconds 2
 }
 
 # Порт API может быть занят другим приложением: подбираем свободный и передаём его фронтенду.
