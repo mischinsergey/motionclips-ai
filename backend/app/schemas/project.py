@@ -12,7 +12,7 @@ from app.schemas.base import APIModel
 
 ProjectTitle = Annotated[str, StringConstraints(min_length=1, max_length=200)]
 
-WorkflowType = Literal["repurpose", "product_ads"]
+WorkflowType = Literal["repurpose"]
 ProjectStatus = Literal["draft", "processing", "ready", "failed", "archived"]
 
 

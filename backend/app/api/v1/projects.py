@@ -21,7 +21,7 @@ def list_projects(
     workspace_id: str,
     user: CurrentUser,
     session: SessionDep,
-    workflow_type: str | None = Query(default=None, pattern="^(repurpose|product_ads)$"),
+    workflow_type: str | None = Query(default=None, pattern="^repurpose$"),
     status_filter: str | None = Query(default=None, alias="status"),
     include_archived: bool = Query(default=False),
 ) -> list[ProjectOut]:

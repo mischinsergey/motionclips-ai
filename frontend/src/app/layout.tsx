@@ -6,7 +6,7 @@ import "./globals.css";
 
 export const metadata: Metadata = {
   title: "MotionClips AI",
-  description: "Short clips from long videos and honest product ads, in one workspace.",
+  description: "Long videos turned into edited short clips: cut pauses, punch-ins, animated captions.",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

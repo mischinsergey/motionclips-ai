@@ -14,8 +14,7 @@ from sqlalchemy.orm import Session
 from app.db.models.analytics import AnalyticsEvent
 from app.db.models.clip import CLIP_ACCEPTED, ClipCandidate
 from app.db.models.export import ExportAsset
-from app.db.models.product import USABLE_CLAIM_STATUSES, ProductClaim
-from app.db.models.project import WORKFLOW_PRODUCT_ADS, Project
+from app.db.models.project import Project
 
 ALLOWED_EVENTS = {
     "project.created",
@@ -26,9 +25,6 @@ ALLOWED_EVENTS = {
     "clip.rejected",
     "clip.rendered",
     "export.downloaded",
-    "product.created",
-    "ad.concept_generated",
-    "ad.rendered",
 }
 
 
@@ -39,7 +35,6 @@ def track(
     name: str,
     user_id: str | None = None,
     project_id: str | None = None,
-    product_id: str | None = None,
     properties: dict[str, Any] | None = None,
 ) -> AnalyticsEvent | None:
     """Записывает событие. Неизвестные имена игнорируются, чтобы не мусорить журнал."""
@@ -49,7 +44,6 @@ def track(
         workspace_id=workspace_id,
         user_id=user_id,
         project_id=project_id,
-        product_id=product_id,
         name=name,
         properties=properties or {},
     )
@@ -126,37 +120,6 @@ def publish_checklist(session: Session, project: Project) -> dict[str, Any]:
             ),
         }
     )
-
-    if project.workflow_type == WORKFLOW_PRODUCT_ADS:
-        claims = list(
-            session.scalars(
-                select(ProductClaim).where(
-                    ProductClaim.id.in_(
-                        [claim_id for clip in clips for claim_id in (clip.speaker_ids or [])]
-                    )
-                )
-            )
-        )
-        confirmed = sum(1 for claim in claims if claim.status in USABLE_CLAIM_STATUSES)
-        items.append(
-            {
-                "code": "product_claims",
-                "required": True,
-                "ok": True,
-                "message": (f"Only confirmed claims may be used ({confirmed} confirmed)."),
-            }
-        )
-        items.append(
-            {
-                "code": "commercial_disclosure",
-                "required": True,
-                "ok": False,
-                "message": (
-                    "Turn on Commercial Content Disclosure when publishing this ad on TikTok "
-                    "and the equivalent label on other platforms."
-                ),
-            }
-        )
 
     items.append(
         {

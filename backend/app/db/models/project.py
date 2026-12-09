@@ -11,8 +11,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 from app.db.base import Base, TimestampMixin, UUIDPrimaryKeyMixin
 
 WORKFLOW_REPURPOSE = "repurpose"
-WORKFLOW_PRODUCT_ADS = "product_ads"
-VALID_WORKFLOWS = {WORKFLOW_REPURPOSE, WORKFLOW_PRODUCT_ADS}
+VALID_WORKFLOWS = {WORKFLOW_REPURPOSE}
 
 STATUS_DRAFT = "draft"
 STATUS_PROCESSING = "processing"

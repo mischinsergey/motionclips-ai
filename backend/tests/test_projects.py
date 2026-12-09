@@ -61,7 +61,7 @@ def test_invalid_workflow_is_rejected(client):
 def test_list_projects_filters_by_workflow_and_status(client):
     _, headers, workspace, _ = _setup(client)
     _create_project(client, headers, workspace["id"], title="A")
-    _create_project(client, headers, workspace["id"], title="B", workflow_type="product_ads")
+    _create_project(client, headers, workspace["id"], title="B")
 
     all_projects = client.get(
         "/api/v1/projects", params={"workspace_id": workspace["id"]}, headers=headers
@@ -73,7 +73,7 @@ def test_list_projects_filters_by_workflow_and_status(client):
         params={"workspace_id": workspace["id"], "workflow_type": "repurpose"},
         headers=headers,
     ).json()
-    assert [project["title"] for project in repurpose] == ["A"]
+    assert sorted(project["title"] for project in repurpose) == ["A", "B"]
 
     drafts = client.get(
         "/api/v1/projects",

@@ -7,7 +7,6 @@ from typing import Annotated
 from fastapi import APIRouter, Request, Response, status
 from fastapi.responses import StreamingResponse
 from pydantic import Field
-from sqlalchemy import select
 
 from app.adapters.storage.base import StorageError
 from app.api.deps import CurrentUser, SessionDep, StorageDep
@@ -29,7 +28,6 @@ router = APIRouter(tags=["exports"])
 
 class ExportOut(APIModel):
     id: str
-    # Рекламные ролики не привязаны к проекту: у них есть только product_id.
     project_id: str | None
     clip_id: str | None
     job_id: str | None
@@ -43,8 +41,6 @@ class ExportOut(APIModel):
     motion_preset: str | None
     template_id: str | None
     template_version: int | None
-    ad_concept_id: str | None = None
-    tts: str | None = None
     render_settings: dict
     created_at: object
 
@@ -74,8 +70,6 @@ def _to_out(export: ExportAsset) -> ExportOut:
         motion_preset=export.motion_preset,
         template_id=export.template_id,
         template_version=export.template_version,
-        ad_concept_id=export.ad_concept_id,
-        tts=(export.render_settings or {}).get("tts"),
         render_settings=export.render_settings or {},
         created_at=export.created_at,
     )
@@ -155,15 +149,9 @@ def _authorized_export(session, user, export_id: str) -> ExportAsset:
     export = exports_service.get_export(session, export_id)
     if export is None:
         raise NotFoundError("export")
-    if export.project_id:
-        get_project_for_user(session, user, export.project_id)
-    elif export.product_id:
-        # Рекламный ролик принадлежит товару, а не проекту.
-        from app.services.products import get_product
-
-        get_product(session, user, export.product_id)
-    else:
+    if not export.project_id:
         raise NotFoundError("export")
+    get_project_for_user(session, user, export.project_id)
     return export
 
 
@@ -261,21 +249,3 @@ def get_export_queue(project_id: str, user: CurrentUser, session: SessionDep) ->
     project = get_project_for_user(session, user, project_id)
     return exports_service.export_queue(session, project)
 
-
-@router.get(
-    "/products/{product_id}/exports",
-    response_model=list[ExportOut],
-    summary="Готовые рекламные ролики товара",
-)
-def list_product_exports(
-    product_id: str, user: CurrentUser, session: SessionDep
-) -> list[ExportOut]:
-    from app.services import products as products_service
-
-    product = products_service.get_product(session, user, product_id)
-    rows = session.scalars(
-        select(ExportAsset)
-        .where(ExportAsset.product_id == product.id)
-        .order_by(ExportAsset.created_at.desc())
-    )
-    return [_to_out(row) for row in rows]

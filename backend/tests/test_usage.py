@@ -57,17 +57,20 @@ def test_enqueue_reserves_credits(client):
     assert after["recent"][0]["operation"] == "clip.analyze"
 
 
-def test_successful_job_is_charged(client):
-    headers, workspace = _setup(client, email="charged@example.com")
-    product = client.post(
-        "/api/v1/products",
-        headers=headers,
-        json={"workspace_id": workspace["id"], "name": "Charged", "description": "Battery: 20h."},
-    ).json()
+def test_successful_job_is_charged(client, monkeypatch):
+    from app.services import jobs as jobs_service
+    from app.worker import handlers
 
-    started = client.post(f"/api/v1/products/{product['id']}/extract-facts", headers=headers)
-    assert started.status_code == 202
-    job_id = started.json()["id"]
+    headers, workspace = _setup(client, email="charged@example.com")
+    # Обработчик-заглушка: важен только биллинг успешного задания, а не сама работа.
+    monkeypatch.setitem(handlers._HANDLERS, "clip.analyze", lambda _ctx: {"created": 0})
+    db = SessionLocal()
+    try:
+        job_id = jobs_service.enqueue(
+            db, workspace_id=workspace["id"], task_type="clip.analyze", payload={}
+        ).id
+    finally:
+        db.close()
 
     assert run_once() is True
     finished = client.get(f"/api/v1/jobs/{job_id}", headers=headers).json()
@@ -77,10 +80,10 @@ def test_successful_job_is_charged(client):
         "/api/v1/usage", params={"workspace_id": workspace["id"]}, headers=headers
     ).json()
     assert usage["reserved"] == 0
-    assert usage["charged_total"] == 3
+    assert usage["charged_total"] == 6
     entry = next(item for item in usage["recent"] if item["job_id"] == job_id)
     assert entry["status"] == LEDGER_CHARGED
-    assert entry["charged"] == 3
+    assert entry["charged"] == 6
 
 
 def test_failed_job_is_refunded(client):
@@ -172,14 +175,14 @@ def test_actual_charge_below_reservation_refunds_the_difference(client):
         job = jobs_service.enqueue(
             db,
             workspace_id=workspace["id"],
-            task_type="product.extract_facts",
+            task_type="clip.analyze",
             payload={},
             max_attempts=1,
         )
         reserved = usage_service.find_reservation(db, job.id)
-        assert reserved is not None and reserved.credits_reserved == 3
+        assert reserved is not None and reserved.credits_reserved == 6
 
-        # Провайдер вернул мало токенов: фактический расход 1 кредит вместо 3.
+        # Провайдер вернул мало токенов: фактический расход 1 кредит вместо 6.
         usage_service.charge(db, reserved, actual=usage_service.credits_for_tokens(800))
         db.refresh(reserved)
         assert reserved.credits_charged == 1
@@ -252,9 +255,9 @@ def test_settle_job_falls_back_to_reservation_without_tokens(client):
         from app.services import jobs as jobs_service
 
         job = jobs_service.enqueue(
-            db, workspace_id=workspace["id"], task_type="product.extract_facts", payload={}
+            db, workspace_id=workspace["id"], task_type="clip.analyze", payload={}
         )
-        job.result_json = {"extractor": "deterministic"}
+        job.result_json = {"created": 0}
         db.commit()
         usage_service.settle_job(db, job)
     finally:
@@ -263,5 +266,5 @@ def test_settle_job_falls_back_to_reservation_without_tokens(client):
     usage = client.get(
         "/api/v1/usage", params={"workspace_id": workspace["id"]}, headers=headers
     ).json()
-    assert usage["charged_total"] == 3
+    assert usage["charged_total"] == 6
     assert usage["reserved"] == 0

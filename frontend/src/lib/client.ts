@@ -3,12 +3,6 @@ import type {
   ExportQueueItem,
   ExportRecord,
   UsageSummary,
-  ClaimDigest,
-  AdConcept,
-  Storyboard,
-  Product,
-  ProductAttribute,
-  ProductClaim,
   Asset,
   AssetAccess,
   BrandKit,
@@ -75,7 +69,7 @@ export const api = {
     get: (projectId: string) => request<Project>(`/projects/${projectId}`),
     create: (payload: {
       workspace_id: string;
-      workflow_type: "repurpose" | "product_ads";
+      workflow_type: "repurpose";
       title: string;
       settings?: Record<string, unknown>;
     }) => request<Project>("/projects", { method: "POST", body: payload }),
@@ -130,39 +124,11 @@ export const api = {
         body: { text },
       }),
   },
-  ads: {
-    createBrief: (productId: string, payload: Record<string, unknown>) =>
-      request<{ id: string }>(`/products/${productId}/ad-briefs`, { method: "POST", body: payload }),
-    concepts: (productId: string, briefId: string) =>
-      request<AdConcept[]>(`/products/${productId}/ad-briefs/${briefId}/generate-concepts`, {
-        method: "POST",
-      }),
-    storyboard: (conceptId: string) =>
-      request<Storyboard>(`/ad-concepts/${conceptId}/generate-storyboard`, { method: "POST" }),
-    updateConcept: (conceptId: string, payload: Record<string, unknown>) =>
-      request<AdConcept>(`/ad-concepts/${conceptId}`, { method: "PATCH", body: payload }),
-    render: (conceptId: string) =>
-      request<Job>(`/ad-concepts/${conceptId}/render`, { method: "POST" }),
-  },  usage: {
+  usage: {
     get: (workspaceId: string) =>
       request<UsageSummary>(`/usage?workspace_id=${encodeURIComponent(workspaceId)}`),
-  },  products: {
-    list: (workspaceId: string) =>
-      request<Product[]>(`/products?workspace_id=${encodeURIComponent(workspaceId)}`),
-    create: (workspaceId: string, payload: Record<string, unknown>) =>
-      request<Product>("/products", { method: "POST", body: { workspace_id: workspaceId, ...payload } }),
-    facts: (productId: string) => request<ProductAttribute[]>(`/products/${productId}/facts`),
-    exports: (productId: string) =>
-      request<ExportRecord[]>(`/products/${productId}/exports`),
-    claims: (productId: string) => request<ClaimDigest>(`/products/${productId}/claims`),
-    confirm: (productId: string, claimId: string, payload: Record<string, unknown>) =>
-      request<ProductClaim>(`/products/${productId}/claims/${claimId}/confirm`, {
-        method: "POST",
-        body: payload,
-      }),
-    extractFacts: (productId: string) =>
-      request<Job>(`/products/${productId}/extract-facts`, { method: "POST" }),
-  },  exports: {
+  },
+  exports: {
     renderClip: (clipId: string) =>
       request<Job>(`/clip-candidates/${clipId}/render`, { method: "POST" }),
     renderProject: (projectId: string, clipIds?: string[]) =>

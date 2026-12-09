@@ -92,30 +92,3 @@ def test_publish_checklist_for_repurpose_project(client, sample_video_bytes):
     accepted = next(item for item in refreshed["items"] if item["code"] == "clips_accepted")
     assert accepted["ok"] is True
 
-
-def test_publish_checklist_for_product_ads_requires_commercial_disclosure(client):
-    headers, workspace = _setup(client, email="check-ads@example.com")
-    product = client.post(
-        "/api/v1/products",
-        headers=headers,
-        json={"workspace_id": workspace["id"], "name": "Ad product"},
-    ).json()
-    assert product["id"]
-
-    # Проект Product Ads создаётся без клипов: чек-лист должен требовать рекламные пункты.
-    project = client.post(
-        "/api/v1/projects",
-        headers=headers,
-        json={
-            "workspace_id": workspace["id"],
-            "workflow_type": "product_ads",
-            "title": "Ad project",
-        },
-    ).json()
-    checklist = client.get(
-        f"/api/v1/projects/{project['id']}/publish-checklist", headers=headers
-    ).json()
-    codes = {item["code"] for item in checklist["items"]}
-    assert "commercial_disclosure" in codes
-    assert "product_claims" in codes
-    assert checklist["ready"] is False

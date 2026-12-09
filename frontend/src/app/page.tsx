@@ -7,7 +7,7 @@ import {
   Gauge,
   Layers,
   ScanFace,
-  ShieldCheck,
+  Scissors,
   Sparkles,
   Wand2,
 } from "lucide-react";
@@ -21,7 +21,7 @@ const FEATURES = [
   { icon: ScanFace, title: "reframe", body: "land.featureDesc.reframe" },
   { icon: AudioLines, title: "captions", body: "land.featureDesc.captions" },
   { icon: Sparkles, title: "picks", body: "land.featureDesc.picks" },
-  { icon: ShieldCheck, title: "claims", body: "land.featureDesc.claims" },
+  { icon: Scissors, title: "cuts", body: "land.featureDesc.cuts" },
   { icon: Layers, title: "styles", body: "land.featureDesc.styles" },
   { icon: Gauge, title: "fast", body: "land.featureDesc.fast" },
 ];
@@ -141,8 +141,8 @@ export default function LandingPage() {
               tag: t("land.mode1tag"),
             },
             {
-              title: "Product Ads",
-              body: t("land.ads"),
+              title: "Auto Edit",
+              body: t("land.edit"),
               href: "/register",
               gradient: "from-cyan-500/25 via-cyan-900/10 to-transparent",
               tag: t("land.mode2tag"),

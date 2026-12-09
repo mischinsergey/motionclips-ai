@@ -18,7 +18,6 @@ router = APIRouter(tags=["analytics"])
 class EventIn(APIModel):
     name: Annotated[str, StringConstraints(max_length=64)]
     project_id: str | None = None
-    product_id: str | None = None
     properties: dict[str, Any] | None = None
 
 
@@ -38,7 +37,6 @@ def record_events(payload: EventBatch, user: CurrentUser, session: SessionDep) -
             name=event.name,
             user_id=user.id,
             project_id=event.project_id,
-            product_id=event.product_id,
             properties=event.properties,
         )
         if created is not None:

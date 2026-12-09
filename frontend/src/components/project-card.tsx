@@ -18,8 +18,7 @@ const STATUS_TONE: Record<string, "neutral" | "accent" | "positive" | "danger"> 
 
 export function ProjectCard({ project }: { project: Project }) {
   const { t } = useI18n();
-  const workflow =
-    project.workflow_type === "repurpose" ? t("workflow.repurpose.name") : t("workflow.productAds.name");
+  const workflow = t("workflow.repurpose.name");
 
   return (
     <Link href={`/projects/${project.id}`} className="block">

@@ -1,4 +1,4 @@
-export type WorkflowType = "repurpose" | "product_ads";
+export type WorkflowType = "repurpose";
 export type ProjectStatus = "draft" | "processing" | "ready" | "failed" | "archived";
 
 export interface User {
@@ -237,75 +237,6 @@ export interface UsageSummary {
   charged_total: number;
   by_operation: Record<string, number>;
   recent: UsageEntry[];
-}
-export interface Product {
-  id: string;
-  workspace_id: string;
-  name: string;
-  brand: string | null;
-  category: string | null;
-  language: string;
-  description: string;
-  price: number | null;
-  currency: string | null;
-  created_at: string;
-}
-
-export interface ProductAttribute {
-  id: string;
-  attribute_name: string;
-  attribute_value: string;
-  source_type: string;
-  status: string;
-}
-
-export interface ProductClaim {
-  id: string;
-  claim_text: string;
-  claim_type: string;
-  status: string;
-  evidence_reference: string | null;
-  note: string | null;
-}
-
-export interface ClaimDigest {
-  summary: {
-    total: number;
-    usable: number;
-    blocked: number;
-    by_status: Record<string, number>;
-  };
-  claims: ProductClaim[];
-}
-export interface AdConcept {
-  id: string;
-  ad_brief_id: string;
-  title: string;
-  hook: string;
-  script: string;
-  concept_type: string;
-  status: string;
-  used_claim_ids: string[];
-  warnings: { code: string; message: string }[];
-}
-
-export interface StoryboardScene {
-  id: string;
-  scene_index: number;
-  duration_ms: number;
-  voiceover_text: string;
-  on_screen_text: string;
-  visual_layout: string;
-  source_claim_ids: string[];
-}
-
-export interface Storyboard {
-  id: string;
-  ad_concept_id: string;
-  version: number;
-  status: string;
-  total_duration_ms: number;
-  scenes: StoryboardScene[];
 }
 export interface ExportQueueItem {
   clip_id: string;

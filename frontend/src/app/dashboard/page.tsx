@@ -13,12 +13,10 @@ import { cn } from "@/lib/cn";
 import { useI18n } from "@/lib/i18n";
 import type { Project } from "@/lib/types";
 
-type Filter = "all" | "repurpose" | "product_ads" | "processing" | "completed" | "failed";
+type Filter = "all" | "processing" | "completed" | "failed";
 
 const FILTERS: { id: Filter; key: string }[] = [
   { id: "all", key: "filter.all" },
-  { id: "repurpose", key: "filter.repurpose" },
-  { id: "product_ads", key: "filter.productAds" },
   { id: "processing", key: "filter.processing" },
   { id: "completed", key: "filter.completed" },
   { id: "failed", key: "filter.failed" },
@@ -51,10 +49,6 @@ export default function DashboardPage() {
 
   const visible = useMemo(() => {
     switch (filter) {
-      case "repurpose":
-        return projects.filter((project) => project.workflow_type === "repurpose");
-      case "product_ads":
-        return projects.filter((project) => project.workflow_type === "product_ads");
       case "processing":
         return projects.filter((project) => project.status === "processing");
       case "completed":

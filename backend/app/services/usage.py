@@ -26,8 +26,6 @@ OPERATION_COSTS: dict[str, int] = {
     "clip.analyze": 6,
     "clip.preview_render": 4,
     "clip.render_export": 12,
-    "product.extract_facts": 3,
-    "ad.render": 15,
     "uploads.cleanup_expired": 0,
     "media.probe_asset": 0,
 }

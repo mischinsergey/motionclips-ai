@@ -54,24 +54,6 @@ def test_analyze_requires_source_asset(client):
     assert response.json()["error"]["code"] == "no_source_asset"
 
 
-def test_analyze_rejects_product_ads_project(client):
-    headers, workspace, _ = _setup(client)
-    product_project = client.post(
-        "/api/v1/projects",
-        headers=headers,
-        json={
-            "workspace_id": workspace["id"],
-            "workflow_type": "product_ads",
-            "title": "Ad",
-        },
-    ).json()
-    response = client.post(
-        f"/api/v1/projects/{product_project['id']}/repurpose/analyze", headers=headers
-    )
-    assert response.status_code == 409
-    assert response.json()["error"]["code"] == "wrong_workflow"
-
-
 def test_analyze_transcribes_and_exposes_words(client, stt_setup):
     headers, _workspace, project, asset = stt_setup
 

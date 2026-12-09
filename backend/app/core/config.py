@@ -108,7 +108,6 @@ class Settings(BaseSettings):
     stt_compute_type: str = "int8"
     stt_model_path: str = ""
     stt_supported_languages: str = "en,ru"
-    tts_provider: str = "mock"
     render_provider: str = "ffmpeg"
     provider_live_mode: bool = False
     provider_max_cost_usd_per_job: float = 0.50
@@ -126,9 +125,6 @@ class Settings(BaseSettings):
     usage_reserve_mode: Literal["strict", "soft"] = "strict"
     # Стартовый баланс нового рабочего пространства (ТЗ §16.1: без unlimited-планов).
     credits_default_balance: int = 1000
-
-    # --- Импорт карточки товара (ADR-007) ---
-    product_url_import_enabled: bool = False
 
     # ------------------------------------------------------------------
     @field_validator("app_secret_key")
