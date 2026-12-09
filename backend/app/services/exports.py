@@ -15,6 +15,7 @@ from app.adapters.storage.base import Storage, StorageError
 from app.core.config import settings
 from app.core.errors import AppError
 from app.core.security import utcnow
+from app.db.models.brand_kit import BrandKit
 from app.db.models.clip import CLIP_ACCEPTED, ClipCandidate
 from app.db.models.export import EXPORT_READY, ExportAsset
 from app.db.models.project import Project
@@ -27,6 +28,7 @@ from app.services.clip_preview import (
 from app.services.motion.captions import build_ass, caption_line_count
 from app.services.motion.composition import build_clip_composition, check_safe_area
 from app.services.motion.overlays import build_overlays
+from app.services.motion.remotion import build_request, logo_data_url, render_overlay
 from app.services.preview_render import (
     PreviewRenderError,
     preview_size,
@@ -107,13 +109,31 @@ def render_clip_export(
             brand_kit_id=project.brand_kit_id,
         )
 
-        overlay_plan = build_overlays(
+        # Графика Remotion: прозрачный слой рендерится Node-скриптом в отдельном процессе.
+        # Если Node или проект motion/ недоступны, остаётся прежний FFmpeg-слой.
+        brand = session.get(BrandKit, project.brand_kit_id) if project.brand_kit_id else None
+        overlay_request = build_request(
             preset=preset,
+            title=clip.title or "",
+            brand=brand.name if brand else None,
             width=target_w,
             height=target_h,
-            title=clip.title or "",
+            fps=int(round(source_asset.fps or 30)),
             duration_ms=clip.end_ms - clip.start_ms,
-            work_dir=work_dir,
+            logo_data_url=_brand_logo_data_url(session, storage, brand),
+        )
+        overlay_video = render_overlay(overlay_request, work_dir)
+        overlay_plan = (
+            None
+            if overlay_video is not None
+            else build_overlays(
+                preset=preset,
+                width=target_w,
+                height=target_h,
+                title=clip.title or "",
+                duration_ms=clip.end_ms - clip.start_ms,
+                work_dir=work_dir,
+            )
         )
 
         report(35, "Rendering the export")
@@ -127,6 +147,7 @@ def render_clip_export(
             has_audio=bool(source_asset.audio_streams),
             captions_path=captions_file,
             overlay_filters=overlay_plan.filters if overlay_plan else None,
+            overlay_video=overlay_video,
             work_dir=work_dir,
             height=settings.export_height,
             crf=settings.export_crf,
@@ -305,6 +326,7 @@ def build_project_zip(
     finally:
         shutil.rmtree(work_dir, ignore_errors=True)
 
+
 def export_queue(session: Session, project) -> list[dict]:
     """Очередь экспорта: принятые клипы с их статусом рендера (ТЗ §9.3).
 
@@ -363,3 +385,19 @@ def export_queue(session: Session, project) -> list[dict]:
             }
         )
     return items
+
+
+def _brand_logo_data_url(session: Session, storage: Storage, brand: BrandKit | None) -> str | None:
+    """Логотип бренда как data URL: Remotion не требует копировать файл в public/."""
+    from app.db.models.media import MediaAsset
+
+    if brand is None or not brand.logo_asset_id:
+        return None
+    asset = session.get(MediaAsset, brand.logo_asset_id)
+    if asset is None:
+        return None
+    try:
+        path = storage.local_path(asset.storage_key)
+    except Exception:  # noqa: BLE001 - отсутствующий логотип не должен ломать рендер
+        return None
+    return logo_data_url(path)

@@ -121,6 +121,8 @@ class Settings(BaseSettings):
 
     # --- Биллинг (ADR-006) ---
     billing_provider: str = "none"
+    # Путь к node для рендера графики Remotion; пусто — искать в PATH.
+    node_binary: str = ""
     usage_reserve_mode: Literal["strict", "soft"] = "strict"
     # Стартовый баланс нового рабочего пространства (ТЗ §16.1: без unlimited-планов).
     credits_default_balance: int = 1000

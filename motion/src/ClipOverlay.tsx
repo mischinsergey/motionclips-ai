@@ -1,6 +1,7 @@
 import React from "react";
 import { AbsoluteFill, interpolate, spring, useCurrentFrame, useVideoConfig } from "remotion";
 
+import { OverlayCards } from "./Cards";
 import type { OverlayProps } from "./types";
 
 /**

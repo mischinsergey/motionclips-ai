@@ -89,6 +89,7 @@ def build_command(
     binary: str,
     captions_file: str | None = None,
     overlay_filters: list[str] | None = None,
+    overlay_video: str | None = None,
     height: int | None = None,
     crf: int | None = None,
     encoder_preset: str = "veryfast",
@@ -118,8 +119,29 @@ def build_command(
         f"{(end_ms - start_ms) / 1000:.3f}",
         "-i",
         str(source),
-        "-vf",
-        ",".join(filters),
+    ]
+
+    if overlay_video:
+        # Графический слой Remotion: прозрачный ProRes 4444 накладывается одним проходом.
+        command += ["-i", overlay_video, "-filter_complex"]
+        command.append(
+            f"[0:v]{','.join(filters)}[base];"
+            f"[1:v]format=rgba,scale={target_w}:{target_h}[ov];"
+            f"[base][ov]overlay=0:0:format=auto[v]"
+        )
+        command += ["-map", "[v]"]
+        if has_audio:
+            command += ["-map", "0:a?", "-c:a", "aac", "-b:a", "128k", "-shortest"]
+        else:
+            command += ["-an"]
+    else:
+        command += ["-vf", ",".join(filters)]
+        if has_audio:
+            command += ["-c:a", "aac", "-b:a", "128k", "-shortest"]
+        else:
+            command += ["-an"]
+
+    command += [
         "-c:v",
         "libx264",
         "-preset",
@@ -131,10 +153,6 @@ def build_command(
         "-movflags",
         "+faststart",
     ]
-    if has_audio:
-        command += ["-c:a", "aac", "-b:a", "128k", "-shortest"]
-    else:
-        command += ["-an"]
     command.append(str(destination))
     return command
 
@@ -190,6 +208,7 @@ def render_preview(
     has_audio: bool = True,
     captions_path: Path | None = None,
     overlay_filters: list[str] | None = None,
+    overlay_video: Path | None = None,
     work_dir: Path | None = None,
     height: int | None = None,
     crf: int | None = None,
@@ -226,6 +245,7 @@ def render_preview(
         binary=binary,
         captions_file=captions_path.name if captions_path else None,
         overlay_filters=overlay_filters,
+        overlay_video=overlay_video.name if overlay_video else None,
         height=height,
         crf=crf,
         encoder_preset=encoder_preset,
