@@ -88,6 +88,7 @@ def build_command(
     has_audio: bool,
     binary: str,
     captions_file: str | None = None,
+    overlay_filters: list[str] | None = None,
     height: int | None = None,
     crf: int | None = None,
     encoder_preset: str = "veryfast",
@@ -102,6 +103,9 @@ def build_command(
         # Имя файла вместо полного пути: FFmpeg на Windows ломается на «C:» в фильтре,
         # поэтому процесс запускается с рабочим каталогом, где лежит ASS.
         filters.append(f"ass={captions_file}")
+    if overlay_filters:
+        # Моушен-слои идут после субтитров: плашки перекрывают текст.
+        filters.extend(overlay_filters)
 
     command = [
         binary,
@@ -185,6 +189,8 @@ def render_preview(
     end_ms: int,
     has_audio: bool = True,
     captions_path: Path | None = None,
+    overlay_filters: list[str] | None = None,
+    work_dir: Path | None = None,
     height: int | None = None,
     crf: int | None = None,
     encoder_preset: str = "veryfast",
@@ -219,6 +225,7 @@ def render_preview(
         has_audio=has_audio,
         binary=binary,
         captions_file=captions_path.name if captions_path else None,
+        overlay_filters=overlay_filters,
         height=height,
         crf=crf,
         encoder_preset=encoder_preset,
@@ -229,7 +236,9 @@ def render_preview(
             capture_output=True,
             timeout=TIMEOUT_SECONDS,
             check=False,
-            cwd=str(captions_path.parent) if captions_path else None,
+            cwd=str(work_dir)
+            if work_dir
+            else (str(captions_path.parent) if captions_path else None),
         )
     except subprocess.TimeoutExpired as exc:
         raise PreviewRenderError(

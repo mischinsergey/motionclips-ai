@@ -290,3 +290,59 @@ def test_render_burns_captions_into_video(tmp_path, sample_video_bytes):
         and abs(pixel[2] - accent[2]) < 40
     )
     assert highlighted > 50, "активное слово должно подсвечиваться акцентным цветом"
+
+
+def test_overlays_produce_three_layers(tmp_path):
+    from app.services.motion.overlays import build_overlays, resolve_font
+    from app.services.motion.presets import PRESETS
+
+    if resolve_font() is None:
+        import pytest
+
+        pytest.skip("no font with Cyrillic support on this machine")
+
+    plan = build_overlays(
+        preset=PRESETS["bold_creator"],
+        width=1080,
+        height=1920,
+        title="Очень длинный заголовок фрагмента, который должен переноситься",
+        duration_ms=30_000,
+        work_dir=tmp_path,
+    )
+    assert plan is not None
+    joined = " ".join(plan.filters)
+    assert "drawbox" in joined, "акцентная полоса"
+    assert "overlay_hook.txt" in joined, "плашка-хук"
+    assert "overlay_chip.txt" in joined, "бейдж пресета"
+
+    hook = (tmp_path / "overlay_hook.txt").read_text(encoding="utf-8")
+    assert "\n" in hook, "длинный заголовок переносится на две строки"
+    assert len(max(hook.splitlines(), key=len)) <= 27, "строка не вылезает за кадр"
+    assert (tmp_path / "overlay_chip.txt").read_text(encoding="utf-8") == "BOLD CREATOR"
+
+
+def test_overlays_scale_with_frame(tmp_path):
+    from app.services.motion.overlays import build_overlays
+    from app.services.motion.presets import PRESETS
+
+    small = build_overlays(
+        preset=PRESETS["bold_creator"],
+        width=540,
+        height=960,
+        title="Тест",
+        duration_ms=10_000,
+        work_dir=tmp_path,
+    )
+    big = build_overlays(
+        preset=PRESETS["bold_creator"],
+        width=1080,
+        height=1920,
+        title="Тест",
+        duration_ms=10_000,
+        work_dir=tmp_path,
+    )
+    if small is None or big is None:
+        import pytest
+
+        pytest.skip("no font available")
+    assert small.filters != big.filters, "размеры пересчитываются под кадр"

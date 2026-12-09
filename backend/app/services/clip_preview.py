@@ -21,6 +21,7 @@ from app.db.models.project import Project
 from app.db.models.transcript import Transcript
 from app.services.motion.captions import CaptionWord, build_ass, caption_line_count
 from app.services.motion.composition import build_clip_composition, check_safe_area
+from app.services.motion.overlays import build_overlays
 from app.services.motion.presets import get_preset, scaled
 from app.services.preview_render import (
     PreviewRenderError,
@@ -171,6 +172,15 @@ def render_clip_preview(
             brand_kit_id=project.brand_kit_id,
         )
 
+        overlay_plan = build_overlays(
+            preset=preset,
+            width=target_w,
+            height=target_h,
+            title=clip.title or "",
+            duration_ms=clip.end_ms - clip.start_ms,
+            work_dir=work_dir,
+        )
+
         destination = work_dir / "preview.mp4"
         render_preview(
             source_path,
@@ -180,6 +190,8 @@ def render_clip_preview(
             end_ms=clip.end_ms,
             has_audio=bool(source_asset.audio_streams),
             captions_path=captions_file,
+            overlay_filters=overlay_plan.filters if overlay_plan else None,
+            work_dir=work_dir,
         )
 
         report(80, "Checking the result")
