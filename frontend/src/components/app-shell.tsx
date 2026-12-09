@@ -41,68 +41,53 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="min-h-screen">
-      <header className="sticky top-0 z-20 border-b border-line/80 bg-canvas/90 backdrop-blur">
+      <header className="sticky top-0 z-20 border-b border-white/10 bg-canvas/70 backdrop-blur-xl">
         <div className="mx-auto flex h-16 max-w-6xl items-center gap-6 px-6">
-          <Link href="/dashboard" className="flex items-center gap-2">
-            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-accent/15 text-accent">
-              <Clapperboard size={18} />
+          <Link href="/dashboard" className="flex items-center gap-2.5">
+            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-gradient-to-br from-violet-500 to-cyan-400 text-canvas">
+              <Clapperboard size={17} />
             </span>
-            <span className="text-sm font-semibold tracking-tight">{t("app.name")}</span>
+            <span className="text-sm font-semibold tracking-tight">MotionClips AI</span>
           </Link>
 
           <nav className="hidden items-center gap-1 md:flex">
-            {NAV.map((item) =>
-              item.enabled ? (
+            {NAV.filter((item) => item.enabled).map((item) => {
+              const active = pathname === item.href || pathname.startsWith(`${item.href}/`);
+              return (
                 <Link
                   key={item.href}
                   href={item.href}
                   className={cn(
                     "rounded-lg px-3 py-1.5 text-sm transition-colors",
-                    pathname.startsWith(item.href)
-                      ? "bg-elevated text-ink"
-                      : "text-muted hover:text-ink",
+                    active
+                      ? "bg-white/10 text-ink"
+                      : "text-muted hover:bg-white/5 hover:text-ink",
                   )}
                 >
                   {t(item.key)}
                 </Link>
-              ) : (
-                <span
-                  key={item.href}
-                  title="Planned for a later stage"
-                  className="cursor-not-allowed rounded-lg px-3 py-1.5 text-sm text-muted/40"
-                >
-                  {t(item.key)}
-                </span>
-              ),
-            )}
+              );
+            })}
           </nav>
 
           <div className="ml-auto flex items-center gap-2">
             <button
               type="button"
-              onClick={() => setLocale(locale === "en" ? "ru" : "en")}
-              className="flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium text-muted hover:bg-elevated hover:text-ink"
-              aria-label={t("common.language")}
+              onClick={() => setLocale(locale === "ru" ? "en" : "ru")}
+              className="rounded-lg px-2.5 py-1.5 text-xs text-muted transition-colors hover:bg-white/5 hover:text-ink"
             >
-              <Languages size={15} />
-              {locale.toUpperCase()}
+              {locale === "ru" ? "EN" : "RU"}
             </button>
-            <span className="hidden max-w-[180px] truncate text-xs text-muted sm:block">
-              {user.display_name ?? user.email}
-            </span>
-            <Button variant="ghost" size="icon" onClick={signOut} aria-label={t("common.signOut")}>
-              <LogOut size={16} />
+            <span className="hidden text-xs text-muted sm:inline">{user.email}</span>
+            <Button size="sm" variant="secondary" onClick={() => void signOut()}>
+              <LogOut size={13} />
+              {t("common.signOut")}
             </Button>
           </div>
         </div>
       </header>
 
-      <main className="mx-auto max-w-6xl px-6 py-8">{children}</main>
-
-      <footer className="mx-auto flex max-w-6xl items-center gap-2 px-6 py-8 text-xs text-muted/60">
-        <Sparkles size={13} />
-        {t("app.tagline")}
-      </footer>
+      <main className="mx-auto max-w-6xl px-6 py-10">{children}</main>
     </div>
   );
 }
