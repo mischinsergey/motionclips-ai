@@ -4,6 +4,7 @@ import { Check, Loader2, Plus, ShieldAlert, ShieldCheck, X } from "lucide-react"
 import { useCallback, useEffect, useState } from "react";
 
 import { AdCycle } from "@/components/ad-cycle";
+import { ProductAdsPanel } from "@/components/product-ads-panel";
 import { AppShell } from "@/components/app-shell";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";

@@ -7,6 +7,7 @@ from typing import Annotated
 from fastapi import APIRouter, Request, Response, status
 from fastapi.responses import StreamingResponse
 from pydantic import Field
+from sqlalchemy import select
 
 from app.adapters.storage.base import StorageError
 from app.api.deps import CurrentUser, SessionDep, StorageDep
@@ -28,7 +29,8 @@ router = APIRouter(tags=["exports"])
 
 class ExportOut(APIModel):
     id: str
-    project_id: str
+    # Рекламные ролики не привязаны к проекту: у них есть только product_id.
+    project_id: str | None
     clip_id: str | None
     job_id: str | None
     title: str
@@ -41,6 +43,8 @@ class ExportOut(APIModel):
     motion_preset: str | None
     template_id: str | None
     template_version: int | None
+    ad_concept_id: str | None = None
+    tts: str | None = None
     render_settings: dict
     created_at: object
 
@@ -70,6 +74,8 @@ def _to_out(export: ExportAsset) -> ExportOut:
         motion_preset=export.motion_preset,
         template_id=export.template_id,
         template_version=export.template_version,
+        ad_concept_id=export.ad_concept_id,
+        tts=(export.render_settings or {}).get("tts"),
         render_settings=export.render_settings or {},
         created_at=export.created_at,
     )
@@ -254,3 +260,22 @@ def export_zip(
 def get_export_queue(project_id: str, user: CurrentUser, session: SessionDep) -> list[dict]:
     project = get_project_for_user(session, user, project_id)
     return exports_service.export_queue(session, project)
+
+
+@router.get(
+    "/products/{product_id}/exports",
+    response_model=list[ExportOut],
+    summary="Готовые рекламные ролики товара",
+)
+def list_product_exports(
+    product_id: str, user: CurrentUser, session: SessionDep
+) -> list[ExportOut]:
+    from app.services import products as products_service
+
+    product = products_service.get_product(session, user, product_id)
+    rows = session.scalars(
+        select(ExportAsset)
+        .where(ExportAsset.product_id == product.id)
+        .order_by(ExportAsset.created_at.desc())
+    )
+    return [_to_out(row) for row in rows]

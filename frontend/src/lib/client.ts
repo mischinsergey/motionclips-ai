@@ -152,6 +152,8 @@ export const api = {
     create: (workspaceId: string, payload: Record<string, unknown>) =>
       request<Product>("/products", { method: "POST", body: { workspace_id: workspaceId, ...payload } }),
     facts: (productId: string) => request<ProductAttribute[]>(`/products/${productId}/facts`),
+    exports: (productId: string) =>
+      request<ExportRecord[]>(`/products/${productId}/exports`),
     claims: (productId: string) => request<ClaimDigest>(`/products/${productId}/claims`),
     confirm: (productId: string, claimId: string, payload: Record<string, unknown>) =>
       request<ProductClaim>(`/products/${productId}/claims/${claimId}/confirm`, {
