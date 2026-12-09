@@ -167,15 +167,19 @@ def build_request(
     logo_data_url: str | None = None,
     cta_text: str = "Смотреть полностью",
     text: str = "",
+    cards: list[OverlayCardSpec] | None = None,
 ) -> OverlayRequest:
-    """Собирает параметры композиции. Карточки выводятся из текста клипа."""
+    """Собирает параметры композиции.
+
+    Если `cards` переданы (их выбрала модель), эвристики не используются.
+    """
     duration_frames = max(30, int(round(duration_ms / 1000 * fps)))
     clean_title = " ".join((title or "").split())
-    cards: list[OverlayCardSpec] = []
+    built: list[OverlayCardSpec] = []
 
     if clean_title:
         start = int(duration_frames * 0.18)
-        cards.append(
+        built.append(
             OverlayCardSpec(
                 type="title",
                 title=clean_title[:80],
@@ -184,7 +188,10 @@ def build_request(
                 to_frame=min(duration_frames - 10, start + int(fps * 2.5)),
             )
         )
-    cards.extend(build_cards(text, duration_frames=duration_frames, fps=fps))
+    if cards is None:
+        built.extend(build_cards(text, duration_frames=duration_frames, fps=fps))
+    else:
+        built.extend(cards)
 
     return OverlayRequest(
         title=clean_title[:80],
@@ -196,7 +203,7 @@ def build_request(
         duration_frames=duration_frames,
         cta_text=cta_text,
         logo_data_url=logo_data_url,
-        cards=cards,
+        cards=built,
     )
 
 

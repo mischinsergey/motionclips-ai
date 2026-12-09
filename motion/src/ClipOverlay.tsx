@@ -16,6 +16,8 @@ export const ClipOverlay: React.FC<OverlayProps> = ({
   hookFrames,
   ctaFrames,
   showProgress,
+  cards,
+  logoDataUrl,
 }) => {
   const frame = useCurrentFrame();
   const { fps, durationInFrames, width, height } = useVideoConfig();
@@ -86,6 +88,23 @@ export const ClipOverlay: React.FC<OverlayProps> = ({
           {title}
         </div>
       </div>
+
+      <OverlayCards cards={cards ?? []} accent={accent} scale={scale} />
+
+      {logoDataUrl && (
+        <img
+          src={logoDataUrl}
+          alt=""
+          style={{
+            position: "absolute",
+            top: 90 * scale,
+            right: 60 * scale,
+            height: 84 * scale,
+            objectFit: "contain",
+            opacity: 0.95,
+          }}
+        />
+      )}
 
       <div
         style={{
