@@ -26,3 +26,8 @@ out/
 .DS_Store
 Thumbs.db
 *.log
+
+# Remotion graphics layer
+motion/node_modules/
+motion/out/
+motion/props.json
