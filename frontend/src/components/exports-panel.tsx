@@ -1,6 +1,6 @@
 "use client";
 
-import { Download, FileArchive, Loader2, Video } from "lucide-react";
+import { Clapperboard, Download, FileArchive, Loader2, Play, Video } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 
 import { Button } from "@/components/ui/button";

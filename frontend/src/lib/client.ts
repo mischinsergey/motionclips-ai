@@ -150,6 +150,13 @@ export const api = {
     extractFacts: (productId: string) =>
       request<Job>(`/products/${productId}/extract-facts`, { method: "POST" }),
   },  exports: {
+    renderClip: (clipId: string) =>
+      request<Job>(`/clip-candidates/${clipId}/render`, { method: "POST" }),
+    renderProject: (projectId: string, clipIds?: string[]) =>
+      request<Job[]>(`/projects/${projectId}/render`, {
+        method: "POST",
+        body: clipIds && clipIds.length > 0 ? { clip_ids: clipIds } : {},
+      }),
     list: (projectId: string) =>
       request<ExportRecord[]>(`/projects/${projectId}/exports`),
     zip: (projectId: string) =>
