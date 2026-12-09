@@ -33,7 +33,7 @@ def test_logo_generation_falls_back_to_monogram(client):
     assert refreshed["logo_asset_id"] == body["asset_id"]
 
     asset = client.get(f"/api/v1/assets/{body['asset_id']}", headers=headers).json()
-    # FFmpeg не умеет SVG: при доступной графике логотип сохраняется как PNG.\n    assert asset["mime_type"] in {"image/png", "image/svg+xml"}
+    # FFmpeg не умеет SVG: при доступной графике логотип сохраняется как PNG.
     assert asset["asset_type"] == "logo"
     assert asset["size_bytes"] > 100
 
