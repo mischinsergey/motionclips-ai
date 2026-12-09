@@ -13,7 +13,13 @@ import { api } from "@/lib/client";
 import { useI18n } from "@/lib/i18n";
 import type { BrandKit } from "@/lib/types";
 
-const PRESETS = ["bold_creator", "premium_editorial", "business_explainer", "product_motion"];
+const PRESET_NAMES: Record<string, string> = {
+  bold_creator: "Bold Creator",
+  product_motion: "Clean Pop",
+  business_explainer: "Business Explainer",
+  premium_editorial: "Premium Editorial",
+};
+const PRESETS = Object.keys(PRESET_NAMES);
 const LOGO_POSITIONS = ["bottom_right", "bottom_left", "top_right", "top_left", "none"];
 
 export default function BrandKitPage() {
@@ -178,7 +184,7 @@ export default function BrandKitPage() {
                   >
                     {PRESETS.map((value) => (
                       <option key={value} value={value}>
-                        {value}
+                        {PRESET_NAMES[value]}
                       </option>
                     ))}
                   </select>
@@ -251,7 +257,7 @@ export default function BrandKitPage() {
             </CardHeader>
             <div className="rounded-xl p-6" style={{ background: secondary, color: primary }}>
               <p className="text-xs uppercase tracking-[0.2em]" style={{ color: accent }}>
-                {preset.replace("_", " ")}
+                {PRESET_NAMES[preset] ?? preset}
               </p>
               <p className="mt-2 text-xl font-semibold" style={{ fontFamily: font }}>
                 {name || "Brand"}

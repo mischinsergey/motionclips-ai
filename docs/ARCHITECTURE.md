@@ -6,7 +6,7 @@
 ```
                     ┌────────────────────────────────────────────┐
    .mp4/.mov        │  frontend/  Next.js + TypeScript + Tailwind │
-  товар/фото  ───►  │  App Router, shadcn/ui, i18n EN/RU          │
+              ───►  │  App Router, shadcn/ui, i18n EN/RU          │
                     └───────────────┬────────────────────────────┘
                                     │ REST /api/v1 (JWT)
                     ┌───────────────▼────────────────────────────┐
@@ -50,12 +50,12 @@
 
 **Repurpose Studio** (ТЗ §2.4):
 `upload → ffprobe → extract audio → STT (segments+words) → clip analysis (LLM, JSON Schema)
-→ candidates → editor → crop/reframe → captions+motion → render queue → Export Center`
+→ candidates → editor → crop/reframe → edit plan (cut pauses/fillers, punch zooms)
+→ key moments (LLM) → Remotion overlay (captions, hook, callouts) → FFmpeg (trim/concat,
+zoompan, overlay, loudnorm) → Export Center`
 
-**Product Ad Studio** (ТЗ §2.4):
-`product card + media → extract facts (LLM) → claims + Product Truth Guard → ad brief
-→ concepts/scripts (approved claims only) → storyboard → render (product layers + TTS)
-→ Export Center`
+Монтаж клипа описан в README, раздел «Как монтируется клип». Product Ad Studio удалён
+9 декабря 2026 года.
 
 ## Ключевые инварианты
 

@@ -122,7 +122,7 @@ Access-токен в качестве refresh отклоняется (`401`).
 }
 ```
 
-Правила: `workflow_type` ∈ `repurpose | product_ads`; `brand_kit_id` обязан принадлежать
+Правила: `workflow_type` = `repurpose` (Product Ad Studio удалён); `brand_kit_id` обязан принадлежать
 тому же пространству (иначе `404`); новый проект получает `status = draft`; архивированные
 проекты не попадают в список без `include_archived=true`.
 
@@ -523,6 +523,33 @@ data: {}
 `ClipOut` отдаёт `motion_preset`, `captions_enabled` и `composition` (структура §7.5:
 canvas, background, layers с таймингами и анимациями, template_id/version).
 
+### Параметры монтажа
+
+`POST /clip-candidates/{clip_id}/preview` принимает и настройки монтажа:
+
+```json
+{"pace": "natural", "remove_fillers": true, "zooms": true}
+```
+
+`pace` ∈ `off | natural | tight`: не вырезать паузы, вырезать с живым темпом или плотно.
+`remove_fillers` вырезает звуки-заминки («э-э», «мм», «uh», «um»), `zooms` включает панч-зумы
+на склейках и наезд на длинных кусках. Настройки сохраняются в клипе и применяются
+и к превью, и к экспорту.
+
+`ClipOut.edit`:
+
+```json
+{
+  "settings": {"pace": "natural", "remove_fillers": true, "zooms": true},
+  "last": {"source_ms": 43640, "duration_ms": 35612, "removed_ms": 8028, "cuts": 10,
+           "fillers_removed": 0, "graphics": "remotion", "callouts": 1, "version": "edit-v1"},
+  "moments": 1
+}
+```
+
+`duration_ms` экспорта — длительность уже смонтированного клипа; `render_settings.edit`
+экспорта хранит тот же итог монтажа.
+
 Результат задания содержит `motion_preset`, `captions`, `caption_lines`, а `reframe.warnings`
 может включать `outside_safe_area`, если текстовый блок попал в интерфейсную зону.
 ## Рендер и экспорт
@@ -560,56 +587,3 @@ canvas, background, layers с таймингами и анимациями, temp
 ### `DELETE /exports/{export_id}` → `204`
 
 Удаляет файл из хранилища и запись.
-## Product Ad Studio
-
-### `POST /products` → `201`
-
-```json
-{
-  "workspace_id": "uuid",
-  "name": "Aurora Speaker",
-  "brand": "Aurora",
-  "category": "Audio",
-  "target_market": "DE",
-  "language": "en",
-  "description": "Material: anodized aluminium. Battery lasts 30 hours.",
-  "price": 129.0,
-  "currency": "EUR"
-}
-```
-
-### `GET /products?workspace_id=…`, `GET /products/{id}`, `PATCH /products/{id}`
-
-Стандартный CRUD с проверкой членства в рабочем пространстве.
-
-### `POST /products/{id}/extract-facts` → `202`
-
-Ставит задание `product.extract_facts`. Извлечённые атрибуты получают `unverified`,
-утверждения — `unsupported`: подтвердить их может только пользователь (ТЗ §14.3).
-
-### `GET /products/{id}/facts` → `200`
-
-Список `ProductAttribute`: `attribute_name`, `attribute_value`, `source_type`, `status`.
-
-### `GET /products/{id}/claims` → `200`
-
-```json
-{
-  "summary": {"total": 3, "usable": 0, "usable_ids": [], "blocked": 3, "by_status": {"unsupported": 3}},
-  "claims": [{"id": "uuid", "claim_text": "…", "status": "unsupported", "evidence_reference": null}]
-}
-```
-
-`usable` — утверждения со статусом `user_confirmed` или `confirmed`; только они могут попасть
-в рекламный сценарий.
-
-### `POST /products/{id}/claims/{claim_id}/confirm` → `200`
-
-```json
-{"status": "user_confirmed", "evidence": "https://example.com/spec", "note": "checked"}
-```
-
-Переходы: `unsupported → user_confirmed | rejected`, `user_confirmed → confirmed | rejected`,
-`confirmed → rejected`, `rejected → user_confirmed`. Прыжок из `unsupported` сразу в `confirmed`
-отклоняется (`409 claim_transition_not_allowed`), а `confirmed` без источника —
-`400 claim_evidence_required`.

@@ -1,4 +1,4 @@
-"""Финальный экспорт клипа: 1080×1920, субтитры, метаданные (ТЗ §9.1, §9.3)."""
+"""Финальный экспорт смонтированного клипа: 1080×1920, метаданные (ТЗ §9.1, §9.3)."""
 
 from __future__ import annotations
 
@@ -15,31 +15,14 @@ from app.adapters.storage.base import Storage, StorageError
 from app.core.config import settings
 from app.core.errors import AppError
 from app.core.security import utcnow
-from app.db.models.brand_kit import BrandKit
 from app.db.models.clip import CLIP_ACCEPTED, ClipCandidate
 from app.db.models.export import EXPORT_READY, ExportAsset
 from app.db.models.project import Project
-from app.services.clip_preview import (
-    _clip_caption_words,
-    _materialize,
-    _resolve_preset,
-    _source_for_project,
-)
-from app.services.motion.captions import build_ass, caption_line_count
-from app.services.motion.composition import build_clip_composition, check_safe_area
-from app.services.motion.overlays import build_overlays
-from app.services.motion.remotion import (
-    build_request,
-    logo_data_url,
-    render_overlay,
-)
+from app.services.clip_preview import _materialize, _source_for_project
+from app.services.clip_render import render_edited_clip
 from app.services.preview_render import (
     PreviewRenderError,
-    preview_size,
-    read_frame_size,
-    render_preview,
 )
-from app.services.reframe import plan_reframe
 
 
 def export_storage_key(workspace_id: str, project_id: str, clip_id: str) -> str:
@@ -70,108 +53,28 @@ def render_clip_export(
     source_path, source_temp = _materialize(storage, source_asset.storage_key)
     work_dir = Path(tempfile.mkdtemp(prefix="motionclips-export-"))
     try:
-        actual = read_frame_size(source_path)
-        frame_width = actual[0] if actual else (source_asset.width or 0)
-        frame_height = actual[1] if actual else (source_asset.height or 0)
-        if frame_width < 2 or frame_height < 2:
-            raise PreviewRenderError("unknown_frame_size", "We could not read the frame size.")
-
-        plan = plan_reframe(
-            source=source_path,
-            source_width=frame_width,
-            source_height=frame_height,
-            start_ms=clip.start_ms,
-            end_ms=clip.end_ms,
-            mode=clip.crop_mode,
-            offset=clip.crop_offset,
-        )
-        preset = _resolve_preset(session, clip, project)
-        target_w, target_h = preview_size(settings.export_height)
-
-        captions_file: Path | None = None
-        lines = 0
-        if clip.captions_enabled:
-            words = _clip_caption_words(session, clip)
-            if words:
-                captions_file = work_dir / "captions.ass"
-                captions_file.write_text(
-                    build_ass(words=words, preset=preset, width=target_w, height=target_h),
-                    encoding="utf-8",
-                )
-                lines = caption_line_count(words, preset=preset)
-
-        safe_ok, text_box = check_safe_area(
-            preset=preset, width=target_w, height=target_h, lines=max(1, lines)
-        )
-        composition = build_clip_composition(
-            preset=preset,
-            width=target_w,
-            height=target_h,
-            fps=int(round(source_asset.fps or 30)),
-            duration_ms=clip.end_ms - clip.start_ms,
-            caption_line_count=lines,
-            brand_kit_id=project.brand_kit_id,
-        )
-
-        # Графика Remotion: прозрачный слой рендерится Node-скриптом в отдельном процессе.
-        # Если Node или проект motion/ недоступны, остаётся прежний FFmpeg-слой.
-        brand = session.get(BrandKit, project.brand_kit_id) if project.brand_kit_id else None
-        overlay_request = build_request(
-            preset=preset,
-            title=clip.title or "",
-            brand=brand.name if brand else None,
-            width=target_w,
-            height=target_h,
-            fps=int(round(source_asset.fps or 30)),
-            duration_ms=clip.end_ms - clip.start_ms,
-            logo_data_url=_brand_logo_data_url(session, storage, brand),
-        )
-        overlay_video = render_overlay(overlay_request, work_dir)
-        overlay_plan = (
-            None
-            if overlay_video is not None
-            else build_overlays(
-                preset=preset,
-                width=target_w,
-                height=target_h,
-                title=clip.title or "",
-                duration_ms=clip.end_ms - clip.start_ms,
-                work_dir=work_dir,
-            )
-        )
-
-        report(35, "Rendering the export")
-        destination = work_dir / "export.mp4"
-        render_preview(
-            source_path,
-            destination,
-            plan=plan,
-            start_ms=clip.start_ms,
-            end_ms=clip.end_ms,
-            has_audio=bool(source_asset.audio_streams),
-            captions_path=captions_file,
-            overlay_filters=overlay_plan.filters if overlay_plan else None,
-            overlay_video=overlay_video,
+        rendered = render_edited_clip(
+            session,
+            clip=clip,
+            project=project,
+            source_asset=source_asset,
+            source_path=source_path,
+            storage=storage,
             work_dir=work_dir,
             height=settings.export_height,
             crf=settings.export_crf,
             encoder_preset=settings.export_encoder_preset,
             max_duration_ms=settings.export_max_duration_seconds * 1000,
+            oversample=1.5,
+            progress=report,
         )
-
-        report(85, "Checking the result")
-        rendered = read_frame_size(destination)
-        if rendered != (target_w, target_h):
-            raise PreviewRenderError(
-                "export_wrong_size",
-                "The exported video has an unexpected size.",
-                internal=str(rendered),
-            )
+        destination = rendered.path
 
         key = export_storage_key(project.workspace_id, project.id, clip.id)
         report(92, "Saving the export")
         storage.put_file(destination, key)
 
+        edit_summary = rendered.edit_summary()
         export = ExportAsset(
             project_id=project.id,
             clip_id=clip.id,
@@ -179,28 +82,30 @@ def render_clip_export(
             workspace_id=project.workspace_id,
             storage_key=key,
             file_size=destination.stat().st_size,
-            duration_ms=clip.end_ms - clip.start_ms,
-            width=target_w,
-            height=target_h,
+            duration_ms=rendered.edit.duration_ms,
+            width=rendered.width,
+            height=rendered.height,
             codec="h264",
             status=EXPORT_READY,
             title=clip.title,
-            template_id=composition.template_id,
-            template_version=composition.template_version,
-            motion_preset=preset.id,
+            template_id=rendered.composition.template_id,
+            template_version=rendered.composition.template_version,
+            motion_preset=rendered.preset.id,
             render_settings={
                 "crf": settings.export_crf,
                 "preset": settings.export_encoder_preset,
-                "fps": int(round(source_asset.fps or 30)),
+                "fps": rendered.fps,
                 "audio": bool(source_asset.audio_streams),
-                "captions": bool(captions_file),
+                "captions": rendered.captions,
                 "crop_mode": clip.crop_mode,
+                "edit": {key_: value for key_, value in edit_summary.items() if key_ != "shots"},
             },
-            composition_json=composition.model_dump(),
+            composition_json=rendered.composition.model_dump(),
             ai_disclosure_required=False,
             commercial_disclosure_required=False,
         )
         session.add(export)
+        clip.edit_json = {**(clip.edit_json or {}), "last": edit_summary}
         session.commit()
         session.refresh(export)
 
@@ -210,12 +115,16 @@ def render_clip_export(
             "width": export.width,
             "height": export.height,
             "duration_ms": export.duration_ms,
+            "source_duration_ms": clip.end_ms - clip.start_ms,
+            "removed_ms": rendered.edit.removed_ms,
+            "cuts": rendered.edit.cut_count,
             "file_size": export.file_size,
-            "motion_preset": preset.id,
-            "captions": bool(captions_file),
-            "caption_lines": lines,
-            "safe_area_ok": safe_ok,
-            "text_box": text_box,
+            "motion_preset": rendered.preset.id,
+            "captions": rendered.captions,
+            "caption_lines": rendered.caption_lines,
+            "graphics": rendered.graphics,
+            "safe_area_ok": rendered.safe_area_ok,
+            "text_box": rendered.text_box,
         }
     finally:
         shutil.rmtree(work_dir, ignore_errors=True)
@@ -390,19 +299,3 @@ def export_queue(session: Session, project) -> list[dict]:
             }
         )
     return items
-
-
-def _brand_logo_data_url(session: Session, storage: Storage, brand: BrandKit | None) -> str | None:
-    """Логотип бренда как data URL: Remotion не требует копировать файл в public/."""
-    from app.db.models.media import MediaAsset
-
-    if brand is None or not brand.logo_asset_id:
-        return None
-    asset = session.get(MediaAsset, brand.logo_asset_id)
-    if asset is None:
-        return None
-    try:
-        path = storage.local_path(asset.storage_key)
-    except Exception:  # noqa: BLE001 - отсутствующий логотип не должен ломать рендер
-        return None
-    return logo_data_url(path)

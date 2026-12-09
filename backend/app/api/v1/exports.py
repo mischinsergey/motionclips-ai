@@ -248,4 +248,3 @@ def export_zip(
 def get_export_queue(project_id: str, user: CurrentUser, session: SessionDep) -> list[dict]:
     project = get_project_for_user(session, user, project_id)
     return exports_service.export_queue(session, project)
-

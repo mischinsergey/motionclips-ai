@@ -218,6 +218,14 @@ const en: Dictionary = {
   "exports.download": "Download",
   "preview.preset": "Style",
   "preview.captions": "Captions",
+  "edit.pace": "Pauses",
+  "edit.pace.natural": "Cut, natural pace",
+  "edit.pace.tight": "Cut, tight pace",
+  "edit.pace.off": "Keep as is",
+  "edit.fillers": "Cut filler sounds",
+  "edit.zooms": "Punch-in zooms",
+  "edit.style.brand": "From Brand Kit",
+  "edit.summary": "Edited: {from} s → {to} s, {cuts} cuts",
 };
 
 const ru: Dictionary = {
@@ -430,6 +438,14 @@ const ru: Dictionary = {
   "exports.download": "Скачать",
   "preview.preset": "Стиль",
   "preview.captions": "Субтитры",
+  "edit.pace": "Паузы",
+  "edit.pace.natural": "Вырезать, живой темп",
+  "edit.pace.tight": "Вырезать, плотный темп",
+  "edit.pace.off": "Не трогать",
+  "edit.fillers": "Вырезать «э-э», «мм»",
+  "edit.zooms": "Панч-зумы на склейках",
+  "edit.style.brand": "Как в Brand Kit",
+  "edit.summary": "Смонтировано: {from} с → {to} с, склеек: {cuts}",
 };
 
 const DICTIONARIES: Record<Locale, Dictionary> = { en, ru };

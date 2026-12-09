@@ -1,4 +1,7 @@
-"""Превью-рендер клипа: кадрирование, субтитры, композиция (ТЗ §5.9, §7.5, §9.1)."""
+"""Превью смонтированного клипа (ТЗ §5.9, §7.5, §9.1).
+
+Монтаж общий с экспортом (`clip_render`); превью отличается только размером и качеством.
+"""
 
 from __future__ import annotations
 
@@ -14,24 +17,13 @@ from sqlalchemy.orm import Session
 from app.adapters.storage.base import Storage, StorageError
 from app.core.config import settings
 from app.core.security import utcnow
-from app.db.models.brand_kit import BrandKit
 from app.db.models.clip import ClipCandidate
 from app.db.models.media import ASSET_READY, ASSET_SOURCE_VIDEO, MediaAsset
 from app.db.models.project import Project
-from app.db.models.transcript import Transcript
-from app.services.brand_logo import brand_logo_data_url
-from app.services.motion.captions import CaptionWord, build_ass, caption_line_count
-from app.services.motion.composition import build_clip_composition, check_safe_area
-from app.services.motion.overlays import build_overlays
-from app.services.motion.presets import get_preset, scaled
-from app.services.motion.remotion import build_request, render_overlay
+from app.services.clip_render import render_edited_clip
 from app.services.preview_render import (
     PreviewRenderError,
-    preview_size,
-    read_frame_size,
-    render_preview,
 )
-from app.services.reframe import plan_reframe
 
 PREVIEW_NONE = "none"
 PREVIEW_RENDERING = "rendering"
@@ -68,35 +60,6 @@ def preview_storage_key(workspace_id: str, clip_id: str) -> str:
     return f"{workspace_id}/previews/{clip_id}/{int(utcnow().timestamp())}.mp4"
 
 
-def _clip_caption_words(session: Session, clip: ClipCandidate) -> list[CaptionWord]:
-    """Слова транскрипта внутри границ клипа, со временем от начала клипа."""
-    if not clip.transcript_id:
-        return []
-    transcript = session.get(Transcript, clip.transcript_id)
-    if transcript is None:
-        return []
-    words: list[CaptionWord] = []
-    for segment in transcript.segments:
-        for word in segment.words:
-            if word.start_ms >= clip.start_ms and word.end_ms <= clip.end_ms:
-                words.append(
-                    CaptionWord(
-                        start_ms=max(0, word.start_ms - clip.start_ms),
-                        end_ms=max(1, word.end_ms - clip.start_ms),
-                        text=word.word,
-                    )
-                )
-    return sorted(words, key=lambda item: item.start_ms)
-
-
-def _resolve_preset(session: Session, clip: ClipCandidate, project: Project):
-    preset_id = clip.motion_preset
-    if not preset_id and project.brand_kit_id:
-        kit = session.get(BrandKit, project.brand_kit_id)
-        preset_id = kit.motion_preset if kit else ""
-    return scaled(get_preset(preset_id), settings.preview_height)
-
-
 def render_clip_preview(
     session: Session,
     *,
@@ -121,115 +84,31 @@ def render_clip_preview(
     session.commit()
 
     report = progress or (lambda *_args, **_kwargs: None)
-    report(15, "Planning the crop window")
 
     source_path, source_temp = _materialize(storage, source_asset.storage_key)
     work_dir = Path(tempfile.mkdtemp(prefix="motionclips-preview-"))
     try:
-        # Размер кадра берём из файла: запись ресурса могла быть создана другой пробой.
-        actual_size = read_frame_size(source_path)
-        frame_width = actual_size[0] if actual_size else (source_asset.width or 0)
-        frame_height = actual_size[1] if actual_size else (source_asset.height or 0)
-        if frame_width < 2 or frame_height < 2:
-            raise PreviewRenderError(
-                "unknown_frame_size", "We could not read the video frame size."
-            )
-
-        plan = plan_reframe(
-            source=source_path,
-            source_width=frame_width,
-            source_height=frame_height,
-            start_ms=clip.start_ms,
-            end_ms=clip.end_ms,
-            mode=clip.crop_mode,
-            offset=clip.crop_offset,
-        )
-        report(30, f"Rendering {plan.mode.replace('_', ' ')} preview")
-
-        preset = _resolve_preset(session, clip, project)
-        target_w, target_h = preview_size()
-
-        captions_file: Path | None = None
-        lines = 0
-        if clip.captions_enabled:
-            words = _clip_caption_words(session, clip)
-            if words:
-                captions_file = work_dir / "captions.ass"
-                captions_file.write_text(
-                    build_ass(words=words, preset=preset, width=target_w, height=target_h),
-                    encoding="utf-8",
-                )
-                lines = caption_line_count(words, preset=preset)
-
-        safe_ok, text_box = check_safe_area(
-            preset=preset, width=target_w, height=target_h, lines=max(1, lines)
-        )
-        composition = build_clip_composition(
-            preset=preset,
-            width=target_w,
-            height=target_h,
-            fps=int(round(source_asset.fps or 30)),
-            duration_ms=clip.end_ms - clip.start_ms,
-            caption_line_count=lines,
-            brand_kit_id=project.brand_kit_id,
-        )
-
-        # Превью использует тот же графический слой, что и экспорт: логотип и карточки
-        # должны быть видны до финального рендера.
-        brand = session.get(BrandKit, project.brand_kit_id) if project.brand_kit_id else None
-        overlay_request = build_request(
-            preset=preset,
-            title=clip.title or "",
-            brand=brand.name if brand else None,
-            width=target_w,
-            height=target_h,
-            fps=int(round(source_asset.fps or 30)),
-            duration_ms=clip.end_ms - clip.start_ms,
-            logo_data_url=brand_logo_data_url(session, storage, brand),
-            text="",
-        )
-        overlay_video = render_overlay(overlay_request, work_dir)
-        overlay_plan = (
-            None
-            if overlay_video is not None
-            else build_overlays(
-                preset=preset,
-                width=target_w,
-                height=target_h,
-                title=clip.title or "",
-                duration_ms=clip.end_ms - clip.start_ms,
-                work_dir=work_dir,
-            )
-        )
-
-        destination = work_dir / "preview.mp4"
-        render_preview(
-            source_path,
-            destination,
-            plan=plan,
-            start_ms=clip.start_ms,
-            end_ms=clip.end_ms,
-            has_audio=bool(source_asset.audio_streams),
-            captions_path=captions_file,
-            overlay_filters=overlay_plan.filters if overlay_plan else None,
-            overlay_video=overlay_video,
+        rendered = render_edited_clip(
+            session,
+            clip=clip,
+            project=project,
+            source_asset=source_asset,
+            source_path=source_path,
+            storage=storage,
             work_dir=work_dir,
+            height=settings.preview_height,
+            oversample=2.0,
+            progress=report,
         )
-
-        report(80, "Checking the result")
-        # Проверяем по самому файлу: подменённая проба иначе «подтвердит» неверный размер.
-        rendered_size = read_frame_size(destination)
-        if rendered_size is None:
-            raise PreviewRenderError(
-                "render_unreadable", "The rendered clip could not be read back."
-            )
-        expected = preview_size()
-        if rendered_size != expected:
-            raise PreviewRenderError(
-                "render_wrong_size",
-                "The rendered clip has an unexpected size.",
-                internal=f"{rendered_size} != {expected}",
-            )
+        destination = rendered.path
+        rendered_size = (rendered.width, rendered.height)
+        plan = rendered.reframe
+        frame_width, frame_height = rendered.frame_size
+        preset = rendered.preset
+        composition = rendered.composition
+        safe_ok, text_box = rendered.safe_area_ok, rendered.text_box
+        captions_on = rendered.captions
+        lines = rendered.caption_lines
 
         key = preview_storage_key(project.workspace_id, clip.id)
         report(90, "Saving the preview")
@@ -254,9 +133,10 @@ def render_clip_preview(
             "warnings": [*plan.warnings, *([] if safe_ok else ["outside_safe_area"])],
             "text_box": text_box,
             "motion_preset": preset.id,
-            "captions": bool(captions_file),
+            "captions": captions_on,
             "caption_lines": lines,
         }
+        clip.edit_json = {**(clip.edit_json or {}), "last": rendered.edit_summary()}
         session.commit()
 
         if previous_key and previous_key != key:
@@ -269,14 +149,20 @@ def render_clip_preview(
             "preview_key": key,
             "width": rendered_size[0],
             "height": rendered_size[1],
-            "duration_ms": clip.end_ms - clip.start_ms,
+            "duration_ms": rendered.edit.duration_ms,
             "mode": plan.mode,
             "face_hits": plan.face_hits,
             "face_samples": plan.face_samples,
             "warnings": clip.reframe_json["warnings"],
             "motion_preset": preset.id,
-            "captions": bool(captions_file),
+            "captions": captions_on,
             "caption_lines": lines,
+            "edit": {
+                "duration_ms": rendered.edit.duration_ms,
+                "removed_ms": rendered.edit.removed_ms,
+                "cuts": rendered.edit.cut_count,
+                "graphics": rendered.graphics,
+            },
         }
     except Exception:
         clip.preview_status = PREVIEW_FAILED

@@ -42,6 +42,18 @@ class MotionPreset:
     max_line_ms: int
     max_gap_ms: int
     animation: str
+    #: Как появляются слова субтитров: pop — каждое слово «выпрыгивает» по таймкоду,
+    #: karaoke — строка целиком, активное слово подсвечено, fade — мягкое проявление.
+    caption_style: str = "pop"
+    #: Как выделено активное слово: box — плашка акцентного цвета, color — цвет текста.
+    highlight: str = "color"
+    #: Центр блока субтитров по вертикали, доля высоты кадра.
+    caption_y: float = 0.68
+    #: Сила панч-зумов на склейках (0 — без зумов, 1 — стандарт).
+    zoom_strength: float = 1.0
+    #: Шрифт графики Remotion (CSS font-family).
+    display_font: str = '"Segoe UI Black", "Arial Black", Arial, sans-serif'
+    display_weight: int = 900
 
     def describe(self) -> dict[str, object]:
         return {
@@ -55,6 +67,9 @@ class MotionPreset:
             "accent": self.accent_color,
             "outline": self.outline_width,
             "animation": self.animation,
+            "caption_style": self.caption_style,
+            "highlight": self.highlight,
+            "zoom_strength": self.zoom_strength,
         }
 
 
@@ -79,6 +94,10 @@ PRESETS: dict[str, MotionPreset] = {
         max_line_ms=2600,
         max_gap_ms=700,
         animation="pop",
+        caption_style="pop",
+        highlight="box",
+        caption_y=0.66,
+        zoom_strength=1.0,
     ),
     "premium_editorial": MotionPreset(
         id="premium_editorial",
@@ -100,6 +119,12 @@ PRESETS: dict[str, MotionPreset] = {
         max_line_ms=3600,
         max_gap_ms=900,
         animation="fade",
+        caption_style="fade",
+        highlight="color",
+        caption_y=0.72,
+        zoom_strength=0.55,
+        display_font='Georgia, "Times New Roman", serif',
+        display_weight=700,
     ),
     "business_explainer": MotionPreset(
         id="business_explainer",
@@ -121,10 +146,16 @@ PRESETS: dict[str, MotionPreset] = {
         max_line_ms=3200,
         max_gap_ms=800,
         animation="slide",
+        caption_style="karaoke",
+        highlight="color",
+        caption_y=0.7,
+        zoom_strength=0.8,
+        display_font='"Segoe UI Semibold", "Segoe UI", Arial, sans-serif',
+        display_weight=700,
     ),
     "product_motion": MotionPreset(
         id="product_motion",
-        name="Product Motion",
+        name="Clean Pop",
         font_family="Arial",
         font_size=80,
         bold=True,
@@ -142,6 +173,10 @@ PRESETS: dict[str, MotionPreset] = {
         max_line_ms=2800,
         max_gap_ms=750,
         animation="pop",
+        caption_style="karaoke",
+        highlight="box",
+        caption_y=0.7,
+        zoom_strength=1.15,
     ),
 }
 

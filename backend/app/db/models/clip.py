@@ -92,6 +92,9 @@ class ClipCandidate(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     captions_enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     composition_json: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
 
+    # --- Монтаж: настройки вырезки пауз и зумов, кэш акцентных моментов, итог плана ---
+    edit_json: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+
     def __repr__(self) -> str:
         return (
             f"<ClipCandidate {self.id} {self.start_ms}-{self.end_ms} score={self.editorial_score}>"

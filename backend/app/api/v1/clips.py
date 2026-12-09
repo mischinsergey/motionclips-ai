@@ -26,10 +26,22 @@ from app.services import clips as clips_service
 from app.services import jobs as jobs_service
 from app.services.clips import get_project_for_user
 from app.services.motion import list_presets
+from app.services.motion.edit_plan import EditSettings
 from app.services.transcripts import latest_transcript
 from app.worker.handlers import TASK_CLIP_ANALYSIS, TASK_PREVIEW_RENDER
 
 router = APIRouter(tags=["clips"])
+
+
+def _edit_out(clip: ClipCandidate) -> dict:
+    """Настройки монтажа и итог последнего плана (без внутреннего кэша моментов)."""
+    data = clip.edit_json or {}
+    moments = data.get("moments") or {}
+    return {
+        "settings": EditSettings.from_json(data.get("settings")).as_json(),
+        "last": data.get("last") or {},
+        "moments": len(moments.get("items") or []),
+    }
 
 
 def _to_out(clip: ClipCandidate) -> ClipOut:
@@ -67,6 +79,7 @@ def _to_out(clip: ClipCandidate) -> ClipOut:
         motion_preset=clip.motion_preset,
         captions_enabled=clip.captions_enabled,
         composition=clip.composition_json or {},
+        edit=_edit_out(clip),
         created_at=clip.created_at,
     )
 
@@ -200,6 +213,16 @@ def request_preview(
         clip.motion_preset = body.motion_preset
     if body.captions is not None:
         clip.captions_enabled = body.captions
+    if body.pace is not None or body.remove_fillers is not None or body.zooms is not None:
+        current = EditSettings.from_json((clip.edit_json or {}).get("settings"))
+        updated = EditSettings(
+            pace=body.pace if body.pace is not None else current.pace,
+            remove_fillers=(
+                body.remove_fillers if body.remove_fillers is not None else current.remove_fillers
+            ),
+            zooms=body.zooms if body.zooms is not None else current.zooms,
+        )
+        clip.edit_json = {**(clip.edit_json or {}), "settings": updated.as_json()}
     clip.preview_status = "rendering"
     clip.preview_error = None
     session.commit()

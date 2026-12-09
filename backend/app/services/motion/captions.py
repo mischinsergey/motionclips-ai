@@ -9,6 +9,7 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 
 from app.services.motion.presets import MotionPreset
@@ -26,6 +27,8 @@ class CaptionWord:
     start_ms: int
     end_ms: int
     text: str
+    #: Ключевое слово фразы: выделяется цветом и размером.
+    emphasis: bool = False
 
 
 @dataclass(slots=True)
@@ -172,6 +175,66 @@ def build_ass(
 
     header = _header(width, height, preset)
     return header + "\n".join(events) + ("\n" if events else "")
+
+
+_NUMBER = re.compile(r"\d")
+_STOP = {
+    # Служебные слова: их не выделяем, даже если они длинные.
+    "который",
+    "которая",
+    "которые",
+    "потому",
+    "поэтому",
+    "просто",
+    "сейчас",
+    "because",
+    "something",
+    "actually",
+    "basically",
+    "really",
+    "everything",
+    "anything",
+    "который-то",
+    "когда",
+    "тогда",
+    "вообще",
+    "кстати",
+    "значит",
+    "получается",
+    "therefore",
+    "through",
+}
+
+
+def pick_keywords(
+    lines: list[CaptionLine], *, terms: set[str] | None = None, min_length: int = 6
+) -> None:
+    """Отмечает в каждой строке не больше одного ключевого слова.
+
+    Приоритет: число, слово из «моментов» модели, затем самое длинное содержательное слово.
+    Одно цветное слово на строку читается; три — превращаются в шум.
+    """
+    from app.services.motion.edit_plan import normalize_word
+
+    terms = {normalize_word(term) for term in (terms or set()) if term}
+    for line in lines:
+        best: CaptionWord | None = None
+        best_score = 0.0
+        for word in line.words:
+            cleaned = normalize_word(word.text)
+            if not cleaned or cleaned in _STOP:
+                continue
+            score = 0.0
+            if _NUMBER.search(cleaned):
+                score = 100.0
+            elif cleaned in terms:
+                score = 50.0 + len(cleaned)
+            elif len(cleaned) >= min_length:
+                score = float(len(cleaned))
+            if score > best_score:
+                best, best_score = word, score
+        if best is not None:
+            best.emphasis = True
 
 
 def caption_line_count(words: list[CaptionWord], *, preset: MotionPreset) -> int:

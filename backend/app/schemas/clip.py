@@ -47,6 +47,7 @@ class ClipOut(APIModel):
     motion_preset: str
     captions_enabled: bool
     composition: dict[str, Any]
+    edit: dict[str, Any]
     created_at: datetime
 
 
@@ -58,6 +59,10 @@ class PreviewRequest(APIModel):
     )
     crop_offset: float | None = Field(default=None, ge=0.0, le=1.0)
     motion_preset: Annotated[str, StringConstraints(max_length=32)] | None = None
+    #: Плотность монтажа: off — без вырезки пауз, natural — как живая речь, tight — плотно.
+    pace: Annotated[str, StringConstraints(pattern="^(off|natural|tight)$")] | None = None
+    remove_fillers: bool | None = None
+    zooms: bool | None = None
     captions: bool | None = None
 
 

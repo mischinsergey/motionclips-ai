@@ -1,6 +1,6 @@
 "use client";
 
-import { Loader2, Play, Video } from "lucide-react";
+import { Loader2, Play, Scissors, Video } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 
 import { Button } from "@/components/ui/button";
@@ -9,13 +9,28 @@ import { api } from "@/lib/client";
 import { useI18n } from "@/lib/i18n";
 import { streamJobProgress } from "@/lib/sse";
 import { readTokens } from "@/lib/storage";
-import type { ClipCandidate, MotionPreset } from "@/lib/types";
+import type { ClipCandidate, EditPace } from "@/lib/types";
 
 const MODES = [
   { value: "center", key: "preview.mode.center" },
   { value: "manual", key: "preview.mode.manual" },
   { value: "face_follow", key: "preview.mode.face" },
 ] as const;
+
+const PACES: { value: EditPace; key: string }[] = [
+  { value: "natural", key: "edit.pace.natural" },
+  { value: "tight", key: "edit.pace.tight" },
+  { value: "off", key: "edit.pace.off" },
+];
+
+const STYLES = [
+  { value: "bold_creator", label: "Bold Creator" },
+  { value: "product_motion", label: "Clean Pop" },
+  { value: "business_explainer", label: "Business Explainer" },
+  { value: "premium_editorial", label: "Premium Editorial" },
+];
+
+const seconds = (ms: number | undefined) => ((ms ?? 0) / 1000).toFixed(1);
 
 /** Вертикальное превью клипа: рендер в фоне и проигрывание результата. */
 export function ClipPreviewPanel({
@@ -28,6 +43,11 @@ export function ClipPreviewPanel({
   const { t } = useI18n();
   const [mode, setMode] = useState<string>(clip.crop_mode);
   const [offset, setOffset] = useState<number>(clip.crop_offset ?? 0.5);
+  const [style, setStyle] = useState<string>(clip.motion_preset || "");
+  const [pace, setPace] = useState<EditPace>(clip.edit?.settings.pace ?? "natural");
+  const [fillers, setFillers] = useState<boolean>(clip.edit?.settings.remove_fillers ?? true);
+  const [zooms, setZooms] = useState<boolean>(clip.edit?.settings.zooms ?? true);
+  const [captions, setCaptions] = useState<boolean>(clip.captions_enabled ?? true);
   const [rendering, setRendering] = useState(false);
   const [progress, setProgress] = useState(0);
   const [source, setSource] = useState<string | null>(null);
@@ -63,6 +83,11 @@ export function ClipPreviewPanel({
       const job = await api.clips.renderPreview(clip.id, {
         crop_mode: mode,
         crop_offset: offset,
+        motion_preset: style || undefined,
+        captions,
+        pace,
+        remove_fillers: fillers,
+        zooms,
       });
       await streamJobProgress(job.id, {
         token: tokens.access_token,
@@ -84,6 +109,9 @@ export function ClipPreviewPanel({
   }
 
   const ready = clip.preview_status === "ready";
+  const last = clip.edit?.last ?? {};
+  const selectClass =
+    "mt-1 block h-8 rounded-lg border border-line bg-surface px-2 text-xs text-ink";
 
   return (
     <div className="mt-3 rounded-lg border border-line/70 bg-canvas/60 p-3">
@@ -93,7 +121,7 @@ export function ClipPreviewPanel({
           <select
             value={mode}
             onChange={(event) => setMode(event.target.value)}
-            className="mt-1 block h-8 rounded-lg border border-line bg-surface px-2 text-xs text-ink"
+            className={selectClass}
           >
             {MODES.map((option) => (
               <option key={option.value} value={option.value}>
@@ -117,6 +145,68 @@ export function ClipPreviewPanel({
             />
           </label>
         )}
+
+        <label className="text-[11px] text-muted">
+          {t("preview.preset")}
+          <select
+            value={style}
+            onChange={(event) => setStyle(event.target.value)}
+            className={selectClass}
+          >
+            <option value="">{t("edit.style.brand")}</option>
+            {STYLES.map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.label}
+              </option>
+            ))}
+          </select>
+        </label>
+
+        <label className="text-[11px] text-muted">
+          {t("edit.pace")}
+          <select
+            value={pace}
+            onChange={(event) => setPace(event.target.value as EditPace)}
+            className={selectClass}
+          >
+            {PACES.map((option) => (
+              <option key={option.value} value={option.value}>
+                {t(option.key)}
+              </option>
+            ))}
+          </select>
+        </label>
+
+        <div className="flex flex-col gap-1 pb-0.5 text-[11px] text-muted">
+          <label className="flex items-center gap-1.5">
+            <input
+              type="checkbox"
+              checked={fillers}
+              disabled={pace === "off"}
+              onChange={(event) => setFillers(event.target.checked)}
+              className="accent-[#F97316]"
+            />
+            {t("edit.fillers")}
+          </label>
+          <label className="flex items-center gap-1.5">
+            <input
+              type="checkbox"
+              checked={zooms}
+              onChange={(event) => setZooms(event.target.checked)}
+              className="accent-[#F97316]"
+            />
+            {t("edit.zooms")}
+          </label>
+          <label className="flex items-center gap-1.5">
+            <input
+              type="checkbox"
+              checked={captions}
+              onChange={(event) => setCaptions(event.target.checked)}
+              className="accent-[#F97316]"
+            />
+            {t("preview.captions")}
+          </label>
+        </div>
 
         <Button size="sm" onClick={() => void render()} disabled={rendering}>
           {rendering ? (
@@ -146,6 +236,16 @@ export function ClipPreviewPanel({
           </span>
         )}
       </div>
+
+      {ready && last.duration_ms !== undefined && (
+        <p className="mt-2 flex items-center gap-1.5 text-[11px] text-muted">
+          <Scissors size={12} className="text-accent" />
+          {t("edit.summary")
+            .replace("{from}", seconds(last.source_ms))
+            .replace("{to}", seconds(last.duration_ms))
+            .replace("{cuts}", String(last.cuts ?? 0))}
+        </p>
+      )}
 
       {error && <p className="mt-2 text-[11px] text-danger">{error}</p>}
 

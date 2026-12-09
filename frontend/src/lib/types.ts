@@ -170,6 +170,9 @@ export interface ClipCandidate {
   preview_error: string | null;
   preview_rendered_at: string | null;
   reframe: Record<string, unknown>;
+  motion_preset: string;
+  captions_enabled: boolean;
+  edit: ClipEdit;
   created_at: string;
 }
 export interface BrandKit {
@@ -250,4 +253,36 @@ export interface ExportQueueItem {
   error: string | null;
   export_id: string | null;
   export_size: number;
+}
+export type EditPace = "off" | "natural" | "tight";
+
+export interface EditSettings {
+  pace: EditPace;
+  remove_fillers: boolean;
+  zooms: boolean;
+}
+
+export interface ClipEdit {
+  settings: EditSettings;
+  /** Итог последнего монтажа: сколько вырезано и сколько склеек. */
+  last: {
+    source_ms?: number;
+    duration_ms?: number;
+    removed_ms?: number;
+    cuts?: number;
+    fillers_removed?: number;
+    callouts?: number;
+    graphics?: string;
+  };
+  moments: number;
+}
+
+export interface PreviewOptions {
+  crop_mode?: string;
+  crop_offset?: number;
+  motion_preset?: string;
+  captions?: boolean;
+  pace?: EditPace;
+  remove_fillers?: boolean;
+  zooms?: boolean;
 }

@@ -1,8 +1,12 @@
-"""Рендер графического слоя через Remotion (ТЗ §7.5).
+"""Графический слой клипа через Remotion (ТЗ §7.5).
 
 Remotion рисует композицию в ProRes 4444 с альфа-каналом, FFmpeg накладывает её поверх
-готового кадра одним проходом. Если Node или проект `motion/` недоступны, слой не рендерится
-и пайплайн откатывается на прежние FFmpeg-оверлеи: рендер клипа не должен падать из-за графики.
+смонтированного видео одним проходом. В слое: хук первых секунд, субтитры по словам с
+анимацией и ключевыми словами, плашки по смыслу (число, цитата, список, было/стало),
+прогресс-бар и логотип. Все времена — на шкале уже смонтированного клипа (после вырезки пауз).
+
+Если Node или проект `motion/` недоступны, слой не рендерится и пайплайн откатывается на
+ASS-субтитры и FFmpeg-оверлеи: рендер клипа не должен падать из-за графики.
 """
 
 from __future__ import annotations
@@ -10,32 +14,30 @@ from __future__ import annotations
 import base64
 import json
 import logging
-import re
 import shutil
 import subprocess
 import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 from app.core.config import settings
+from app.services.motion.captions import CaptionLine, group_words, pick_keywords
+from app.services.motion.edit_plan import EditPlan
 from app.services.motion.presets import MotionPreset
 
 logger = logging.getLogger(__name__)
 
 MOTION_DIR = Path(__file__).resolve().parents[4] / "motion"
 RENDER_SCRIPT = MOTION_DIR / "scripts" / "render-overlay.mjs"
-RENDER_TIMEOUT_SECONDS = 300
+RENDER_TIMEOUT_SECONDS = 600
 
-NUMBER_RE = re.compile(
-    r"(\d[\d\s.,]*)\s*(%|процент\w*|доллар\w*|тысяч\w*|миллион\w*|млн|рубл\w*|₽|\$|дн\w*|час\w*|мин\w*|сек\w*)",
-    re.IGNORECASE,
-)
-LIST_MARKERS = ("во-первых", "во-вторых", "в-третьих", "1.", "2.", "3.", "первое", "второе")
-COMPARISON_MARKERS = ("было", "стало")
+HOOK_SECONDS = 2.4
+CALLOUT_SECONDS = 2.6
 
 
 @dataclass(frozen=True, slots=True)
-class OverlayCardSpec:
+class CalloutSpec:
     type: str
     title: str
     body: str
@@ -52,158 +54,200 @@ class OverlayCardSpec:
         }
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(slots=True)
 class OverlayRequest:
-    title: str
-    accent: str
-    brand: str
     width: int
     height: int
     fps: int
     duration_frames: int
-    cta_text: str = "Смотреть полностью"
+    style: dict[str, Any]
+    hook: dict[str, Any] | None = None
+    captions: list[dict[str, Any]] = field(default_factory=list)
+    callouts: list[CalloutSpec] = field(default_factory=list)
+    cuts: list[int] = field(default_factory=list)
     logo_data_url: str | None = None
-    cards: list[OverlayCardSpec] = field(default_factory=list)
+    show_progress: bool = True
 
     def as_props(self) -> dict[str, object]:
-        hook_frames = max(20, min(int(self.fps * 2.4), self.duration_frames // 3))
-        cta_frames = max(20, min(int(self.fps * 3), self.duration_frames // 3))
         return {
-            "title": self.title,
-            "accent": self.accent,
-            "brand": self.brand,
             "width": self.width,
             "height": self.height,
             "fps": self.fps,
             "durationInFrames": self.duration_frames,
-            "hookFrames": hook_frames,
-            "ctaFrames": cta_frames,
-            "ctaText": self.cta_text,
-            "showProgress": True,
+            "style": self.style,
+            "hook": self.hook,
+            "captions": self.captions,
+            "callouts": [callout.as_props() for callout in self.callouts],
+            "cuts": self.cuts,
+            "showProgress": self.show_progress,
             "logoDataUrl": self.logo_data_url,
-            "cards": [card.as_props() for card in self.cards],
         }
 
 
-def clip_text(session, clip) -> str:
-    """Текст транскрипта внутри границ клипа: источник данных для карточек."""
-    if not getattr(clip, "transcript_id", None):
-        return clip.title or ""
-    from sqlalchemy import select
+def _frame(ms: int, fps: int) -> int:
+    return int(round(ms / 1000 * fps))
 
-    from app.db.models.transcript import TranscriptSegment
 
-    segments = session.scalars(
-        select(TranscriptSegment)
-        .where(
-            TranscriptSegment.transcript_id == clip.transcript_id,
-            TranscriptSegment.end_ms > clip.start_ms,
-            TranscriptSegment.start_ms < clip.end_ms,
-        )
-        .order_by(TranscriptSegment.start_ms)
+def style_props(preset: MotionPreset) -> dict[str, Any]:
+    """Стиль графики из пресета. Кегль всегда в системе 1080×1920: Remotion масштабирует сам."""
+    from app.services.motion.presets import get_preset
+
+    base = get_preset(preset.id)
+    return {
+        "accent": preset.accent_color,
+        "primary": preset.primary_color,
+        "font": preset.display_font,
+        "weight": preset.display_weight,
+        "fontSize": base.font_size,
+        "uppercase": preset.uppercase,
+        "captionStyle": preset.caption_style,
+        "highlight": preset.highlight,
+        "captionY": preset.caption_y,
+    }
+
+
+def caption_lines(
+    plan: EditPlan, preset: MotionPreset, *, terms: set[str] | None = None
+) -> list[CaptionLine]:
+    """Фразы субтитров на шкале смонтированного клипа, с отмеченными ключевыми словами."""
+    lines = group_words(
+        plan.words,
+        max_chars=preset.max_chars_per_line,
+        max_words=preset.max_words_per_line,
+        max_line_ms=preset.max_line_ms,
+        max_gap_ms=preset.max_gap_ms,
     )
-    return " ".join(segment.text.strip() for segment in segments)
+    # Фраза не должна пересекать склейку: после неё начинается новая мысль.
+    cuts = set(plan.cut_points_ms())
+    split: list[CaptionLine] = []
+    for line in lines:
+        current: list = []
+        for word in line.words:
+            if current and any(current[-1].end_ms <= cut <= word.start_ms for cut in cuts):
+                split.append(CaptionLine(current[0].start_ms, current[-1].end_ms, current))
+                current = []
+            current.append(word)
+        if current:
+            split.append(CaptionLine(current[0].start_ms, current[-1].end_ms, current))
+    pick_keywords(split, terms=terms)
+    return split
 
 
-def build_cards(text: str, *, duration_frames: int, fps: int) -> list[OverlayCardSpec]:
-    """Карточки §7.5 из содержания клипа: число, перечисление или сравнение."""
-    cards: list[OverlayCardSpec] = []
-    window = max(24, int(fps * 2.6))
-    slot = max(1, duration_frames // 3)
-    limit = duration_frames - 12
-
-    match = NUMBER_RE.search(text)
-    if match:
-        before = text[max(0, match.start() - 48) : match.start()]
-        label = before.split(".")[-1].strip()[-48:]
-        cards.append(
-            OverlayCardSpec(
-                type="number",
-                title=label or "Цифра из ролика",
-                body=match.group(0).strip()[:24],
-                from_frame=slot,
-                to_frame=min(limit, slot + window),
-            )
+def captions_props(lines: list[CaptionLine], *, fps: int, duration_ms: int) -> list[dict]:
+    result: list[dict[str, Any]] = []
+    for index, line in enumerate(lines):
+        start = line.words[0].start_ms
+        # Строка держится до следующей, но не дольше 0,7 с после последнего слова.
+        next_start = lines[index + 1].words[0].start_ms if index + 1 < len(lines) else duration_ms
+        end = min(next_start, line.words[-1].end_ms + 700, duration_ms)
+        if end <= start:
+            continue
+        result.append(
+            {
+                "fromFrame": _frame(start, fps),
+                "toFrame": max(_frame(start, fps) + 2, _frame(end, fps)),
+                "words": [
+                    {
+                        "text": word.text,
+                        "fromFrame": _frame(word.start_ms, fps),
+                        "toFrame": max(_frame(word.start_ms, fps) + 1, _frame(word.end_ms, fps)),
+                        "emphasis": bool(word.emphasis),
+                    }
+                    for word in line.words
+                ],
+            }
         )
+    return result
 
-    lowered = text.lower()
-    if any(marker in lowered for marker in LIST_MARKERS):
-        parts = [part.strip(" .;") for part in re.split(r"[.;\n]", text) if len(part.strip()) > 12]
-        items = [part[:44] for part in parts[:3]]
-        if len(items) >= 2:
-            cards.append(
-                OverlayCardSpec(
-                    type="list",
-                    title="Что важно",
-                    body="\n".join(items),
-                    from_frame=slot * 2,
-                    to_frame=min(limit, slot * 2 + window),
-                )
-            )
 
-    if all(marker in lowered for marker in COMPARISON_MARKERS):
-        before, _, after = text.partition("стало")
-        cards.append(
-            OverlayCardSpec(
-                type="comparison",
-                title="",
-                body=f"{before[-60:].strip()} | {after[:60].strip()}",
-                from_frame=slot,
-                to_frame=min(limit, slot + window),
-            )
-        )
-    return cards
+def callouts_from_moments(
+    moments: list[dict[str, Any]],
+    *,
+    plan: EditPlan,
+    clip_start_ms: int,
+    fps: int,
+    not_before_ms: int,
+) -> list[CalloutSpec]:
+    """Моменты модели (время от начала исходного клипа) → плашки на шкале монтажа."""
+    duration = plan.duration_ms
+    window = int(CALLOUT_SECONDS * 1000)
+    callouts: list[CalloutSpec] = []
+    last_end = not_before_ms
+    for moment in sorted(moments, key=lambda item: item["time_ms"]):
+        source = clip_start_ms + int(moment["time_ms"])
+        out = plan.to_output_ms(source)
+        if out is None:
+            # Момент попал в вырезанную паузу: берём начало следующего куска.
+            later = [shot.out_start_ms for shot in plan.shots if shot.src_start_ms >= source]
+            if not later:
+                continue
+            out = later[0]
+        start = max(out + 150, last_end + 300)
+        end = min(start + window, duration - 200)
+        if end - start < 1200:
+            continue
+        kind = moment["kind"]
+        text = moment["text"]
+        label = moment.get("label") or ""
+        if kind == "number":
+            spec = CalloutSpec("number", label, text[:24], _frame(start, fps), _frame(end, fps))
+        elif kind == "list":
+            spec = CalloutSpec("list", label, text, _frame(start, fps), _frame(end, fps))
+        elif kind == "comparison":
+            spec = CalloutSpec("comparison", "", text, _frame(start, fps), _frame(end, fps))
+        else:
+            spec = CalloutSpec("quote", "", text, _frame(start, fps), _frame(end, fps))
+        callouts.append(spec)
+        last_end = end
+    return callouts
 
 
 def build_request(
     *,
+    plan: EditPlan,
     preset: MotionPreset,
-    title: str,
-    brand: str | None,
     width: int,
     height: int,
     fps: int,
-    duration_ms: int,
+    clip_start_ms: int,
+    hook_text: str = "",
+    moments: list[dict[str, Any]] | None = None,
     logo_data_url: str | None = None,
-    cta_text: str = "Смотреть полностью",
-    text: str = "",
-    cards: list[OverlayCardSpec] | None = None,
+    captions: bool = True,
 ) -> OverlayRequest:
-    """Собирает параметры композиции.
+    """Собирает параметры графического слоя по плану монтажа."""
+    duration_ms = max(1000, plan.duration_ms)
+    duration_frames = max(30, _frame(duration_ms, fps))
+    hook_clean = " ".join((hook_text or "").split())[:90]
 
-    Если `cards` переданы (их выбрала модель), эвристики не используются.
-    """
-    duration_frames = max(30, int(round(duration_ms / 1000 * fps)))
-    clean_title = " ".join((title or "").split())
-    built: list[OverlayCardSpec] = []
+    hook = None
+    hook_end_ms = 0
+    if hook_clean:
+        hook_end_ms = min(int(HOOK_SECONDS * 1000), duration_ms // 3)
+        hook = {"text": hook_clean, "fromFrame": 0, "toFrame": _frame(hook_end_ms, fps)}
 
-    if clean_title:
-        start = int(duration_frames * 0.18)
-        built.append(
-            OverlayCardSpec(
-                type="title",
-                title=clean_title[:80],
-                body="",
-                from_frame=start,
-                to_frame=min(duration_frames - 10, start + int(fps * 2.5)),
-            )
-        )
-    if cards is None:
-        built.extend(build_cards(text, duration_frames=duration_frames, fps=fps))
-    else:
-        built.extend(cards)
+    terms: set[str] = set()
+    for moment in moments or []:
+        terms.update(str(moment.get("text", "")).split())
 
+    lines = caption_lines(plan, preset, terms=terms) if captions else []
     return OverlayRequest(
-        title=clean_title[:80],
-        accent=preset.accent_color,
-        brand=(brand or "MOTIONCLIPS").upper()[:28],
         width=width,
         height=height,
         fps=fps,
         duration_frames=duration_frames,
-        cta_text=cta_text,
+        style=style_props(preset),
+        hook=hook,
+        captions=captions_props(lines, fps=fps, duration_ms=duration_ms),
+        callouts=callouts_from_moments(
+            moments or [],
+            plan=plan,
+            clip_start_ms=clip_start_ms,
+            fps=fps,
+            not_before_ms=hook_end_ms,
+        ),
+        cuts=[_frame(ms, fps) for ms in plan.cut_points_ms()],
         logo_data_url=logo_data_url,
-        cards=built,
     )
 
 
@@ -241,6 +285,8 @@ def render_overlay(request: OverlayRequest, work_dir: Path) -> Path | None:
             check=False,
             cwd=str(MOTION_DIR),
             text=True,
+            encoding="utf-8",
+            errors="replace",
         )
     except (OSError, subprocess.SubprocessError) as exc:
         logger.warning("remotion overlay failed to start: %s", exc)
@@ -276,14 +322,16 @@ def temp_work_dir(prefix: str = "motion-") -> Path:
 
 __all__ = [
     "MOTION_DIR",
-    "OverlayCardSpec",
+    "CalloutSpec",
     "OverlayRequest",
     "available",
-    "build_cards",
     "build_request",
-    "clip_text",
+    "callouts_from_moments",
+    "caption_lines",
+    "captions_props",
     "logo_data_url",
     "node_binary",
     "render_overlay",
+    "style_props",
     "temp_work_dir",
 ]

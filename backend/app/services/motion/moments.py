@@ -12,28 +12,32 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from typing import Any
 
 logger = logging.getLogger(__name__)
 
-MOMENTS_PROMPT_VERSION = "clip-moments-v1"
+MOMENTS_PROMPT_VERSION = "clip-moments-v2"
 
 KINDS = {"number", "phrase", "list", "comparison"}
 
-SYSTEM_PROMPT = """You pick moments in a short vertical clip where motion graphics help.
+SYSTEM_PROMPT = """You are a short-form video editor. You pick moments in a vertical clip where
+an on-screen graphic makes the point land harder.
 
 Rules:
-1. Read the transcript fragment. Find at most 4 moments worth showing on screen.
-2. A moment is: a number or metric, a short quotable phrase, an enumeration, or a
-   before/after comparison.
-3. time_ms must be inside the clip: from 0 to the clip duration.
-4. Text on screen is short: at most 80 characters. Keep the speaker's exact words.
-5. Skip filler, greetings and anything without a concrete claim.
+1. Read the transcript fragment. Pick at most 4 moments, at least 4 seconds apart.
+2. A moment is: a number or metric, a short quotable punchline, an enumeration, or a
+   before/after comparison. Prefer the strongest claims; skip filler and greetings.
+3. time_ms is when the speaker says it, from 0 to the clip duration.
+4. text is what goes on screen: at most 60 characters, the speaker's own words.
+5. For a number, put only the number with its unit in text ("8 тысяч $", "40%") and a short
+   label (at most 30 characters) in label ("вложили в рекламу").
 6. Respond with JSON: {"moments": [{"time_ms": 1200, "kind": "number",
-   "text": "8 тысяч долларов"}]}
+   "text": "8 тысяч $", "label": "вложили в рекламу"}]}
 
 Examples:
-- "мы вложили 8 тысяч долларов" -> {"time_ms": 1200, "kind": "number", "text": "8 тысяч долларов"}
+- "мы вложили 8 тысяч долларов в рекламу" -> {"time_ms": 1200, "kind": "number",
+  "text": "8 тысяч $", "label": "вложили в рекламу"}
 - "во-первых снимаем, во-вторых монтируем" -> {"time_ms": 4000, "kind": "list",
   "text": "снимаем\\nмонтируем"}
 - "раньше это стоило дорого, теперь дешевле" -> {"time_ms": 7000, "kind": "comparison",
@@ -64,10 +68,17 @@ def _coerce(moment: Any, duration_ms: int) -> dict[str, Any] | None:
         return None
     if time_ms < 0 or time_ms > duration_ms:
         return None
-    text = " ".join(str(moment.get("text", "")).split())[:80]
+    raw_text = str(moment.get("text", ""))
+    if kind == "list":
+        # Пункты списка разделены переводом строки: его нельзя схлопывать вместе с пробелами.
+        items = [" ".join(item.split()) for item in raw_text.replace("\\n", "\n").split("\n")]
+        text = "\n".join(item[:44] for item in items if item)[:160]
+    else:
+        text = " ".join(raw_text.split())[:80]
     if len(text) < 2:
         return None
-    return {"time_ms": time_ms, "kind": kind, "text": text}
+    label = " ".join(str(moment.get("label", "")).split())[:40]
+    return {"time_ms": time_ms, "kind": kind, "text": text, "label": label}
 
 
 def detect_moments(
@@ -103,7 +114,7 @@ def detect_moments(
         if moment is None:
             continue
         # Два момента в одном окне перекрывали бы друг друга.
-        bucket = moment["time_ms"] // 1500
+        bucket = moment["time_ms"] // 3000
         if bucket in seen:
             continue
         seen.add(bucket)
@@ -111,70 +122,57 @@ def detect_moments(
     return sorted(moments, key=lambda moment: moment["time_ms"]), tokens
 
 
-def moments_to_cards(
-    moments: list[dict[str, Any]],
-    *,
-    duration_frames: int,
-    duration_ms: int,
-    fps: int,
-) -> list[Any]:
-    """Переводит моменты в карточки композиции с окном показа вокруг момента."""
-    from app.services.motion.remotion import OverlayCardSpec
+_NUMBER_RE = re.compile(
+    r"(\d[\d\s.,]*)\s*(%|процент\w*|доллар\w*|тысяч\w*|миллион\w*|млн|млрд|рубл\w*|₽|\$|"
+    r"евро|час\w*|минут\w*|дн\w*|недел\w*|месяц\w*|лет|год\w*|раз\b|x\b|percent|dollars?|"
+    r"thousand|million|billion|hours?|days?|weeks?|months?|years?|times)",
+    re.IGNORECASE,
+)
 
-    cards: list[OverlayCardSpec] = []
-    window = max(24, int(fps * 2.4))
-    for moment in moments:
-        start = int(round(moment["time_ms"] / max(1, duration_ms) * duration_frames))
-        # Сдвиг на 0,3 с: карточка успевает проявиться, а не вспыхивает на первом кадре.
-        start = start + int(round(fps * 0.3))
-        start = max(0, min(duration_frames - window - 6, start))
-        kind = moment["kind"]
-        if kind == "number":
-            cards.append(
-                OverlayCardSpec(
-                    type="number",
-                    title="",
-                    body=moment["text"][:24],
-                    from_frame=start,
-                    to_frame=start + window,
-                )
-            )
-        elif kind == "list":
-            cards.append(
-                OverlayCardSpec(
-                    type="list",
-                    title="Что важно",
-                    body=moment["text"],
-                    from_frame=start,
-                    to_frame=start + window,
-                )
-            )
-        elif kind == "comparison":
-            cards.append(
-                OverlayCardSpec(
-                    type="comparison",
-                    title="",
-                    body=moment["text"],
-                    from_frame=start,
-                    to_frame=start + window,
-                )
-            )
-        else:
-            cards.append(
-                OverlayCardSpec(
-                    type="quote",
-                    title="",
-                    body=moment["text"],
-                    from_frame=start,
-                    to_frame=start + window,
-                )
-            )
-    return cards
+
+def heuristic_moments(words: list[Any], *, duration_ms: int) -> list[dict[str, Any]]:
+    """Запасной вариант без модели: числа с единицами («40%», «3 месяца»).
+
+    `words` — слова клипа со временем от начала клипа (start_ms, text).
+    """
+    if not words:
+        return []
+    text_parts: list[str] = []
+    offsets: list[tuple[int, int]] = []
+    cursor = 0
+    for word in words:
+        token = str(word.text).strip()
+        offsets.append((cursor, int(word.start_ms)))
+        text_parts.append(token)
+        cursor += len(token) + 1
+    text = " ".join(text_parts)
+
+    moments: list[dict[str, Any]] = []
+    for match in _NUMBER_RE.finditer(text):
+        position = match.start()
+        time_ms = next(
+            (start for offset, start in reversed(offsets) if offset <= position), offsets[0][1]
+        )
+        if not 0 <= time_ms <= duration_ms:
+            continue
+        if moments and time_ms - moments[-1]["time_ms"] < 4000:
+            continue
+        moments.append(
+            {
+                "time_ms": time_ms,
+                "kind": "number",
+                "text": " ".join(match.group(0).split())[:24],
+                "label": "",
+            }
+        )
+        if len(moments) == 3:
+            break
+    return moments
 
 
 __all__ = [
     "SYSTEM_PROMPT",
     "MOMENTS_PROMPT_VERSION",
     "detect_moments",
-    "moments_to_cards",
+    "heuristic_moments",
 ]
