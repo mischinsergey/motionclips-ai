@@ -155,6 +155,20 @@ export const api = {
     update: (clipId: string, payload: Record<string, unknown>) =>
       request<ClipCandidate>(`/clip-candidates/${clipId}`, { method: "PATCH", body: payload }),
     remove: (clipId: string) => request<void>(`/clip-candidates/${clipId}`, { method: "DELETE" }),
+    /** Один стиль субтитров для выбранных клипов; пустой clip_ids — для всех принятых. */
+    updateLook: (
+      projectId: string,
+      payload: {
+        clip_ids: string[];
+        look: Record<string, string | boolean>;
+        reset?: boolean;
+        motion_preset?: string;
+      },
+    ) =>
+      request<ClipCandidate[]>(`/projects/${projectId}/clip-candidates/look`, {
+        method: "PATCH",
+        body: payload,
+      }),
     renderPreview: (clipId: string, payload: PreviewOptions) =>
       request<Job>(`/clip-candidates/${clipId}/preview`, { method: "POST", body: payload }),
     previewUrl: (clipId: string) =>

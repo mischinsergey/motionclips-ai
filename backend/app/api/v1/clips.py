@@ -13,6 +13,7 @@ from app.db.models.clip import ClipCandidate
 from app.db.models.project import Project
 from app.schemas.clip import (
     ClipCreate,
+    ClipLookBatch,
     ClipOut,
     ClipsAnalyzeRequest,
     ClipUpdate,
@@ -169,6 +170,27 @@ def update_clip(
 ) -> ClipOut:
     clip = clips_service.update_clip(session, user, clip_id, payload.model_dump(exclude_unset=True))
     return _to_out(clip)
+
+
+@router.patch(
+    "/projects/{project_id}/clip-candidates/look",
+    response_model=list[ClipOut],
+    summary="Один стиль субтитров для выбранных или всех принятых клипов",
+)
+def update_clips_look(
+    project_id: str, payload: ClipLookBatch, user: CurrentUser, session: SessionDep
+) -> list[ClipOut]:
+    clips = clips_service.apply_look_batch(
+        session,
+        user,
+        project_id,
+        clip_ids=payload.clip_ids,
+        look=payload.look,
+        reset=payload.reset,
+        motion_preset=payload.motion_preset,
+        captions=payload.captions,
+    )
+    return [_to_out(clip) for clip in clips]
 
 
 @router.delete(

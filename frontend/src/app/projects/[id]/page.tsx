@@ -7,6 +7,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { AppShell } from "@/components/app-shell";
 import { CandidatesList } from "@/components/candidates-list";
+import { CaptionStyleCard } from "@/components/caption-style-card";
 import { ClipPlayer } from "@/components/clip-player";
 import { ExportsPanel } from "@/components/exports-panel";
 import { JobProgress, type JobState } from "@/components/job-progress";
@@ -304,6 +305,7 @@ export default function ProjectPage() {
         </div>
 
         <div className="space-y-6">
+          <CaptionStyleCard projectId={projectId} clips={clips} selected={selected} onSaved={(updated) => setClips((current) => current.map((clip) => updated.find((item) => item.id === clip.id) ?? clip))} />
           <ExportsPanel projectId={projectId} />
 
           <TranscriptPanel

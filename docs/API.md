@@ -400,8 +400,21 @@ data: {}
 ### `PATCH /clip-candidates/{clip_id}` → `200`
 
 Любое из полей: `start_ms`, `end_ms`, `title`, `hook`, `description`, `clip_type`,
-`explanation`, `edited_transcript`, `status`. Невалидные границы → `400 invalid_bounds`,
-неизвестный статус → `400 invalid_status`.
+`explanation`, `edited_transcript`, `status`, `motion_preset`, `captions`, `look`.
+Невалидные границы → `400 invalid_bounds`, неизвестный статус → `400 invalid_status`.
+
+`look` — частичный вид субтитров, сливается с сохранённым в `edit.look`: `style`
+(`pop|karaoke|fade`), `highlight` (`box|color|none`), `text_color`, `accent_color` (`#RRGGBB`),
+`font` (`black|impact|clean|serif|mono`), `size` (`s|m|l`), `uppercase`, `position`
+(`auto|top|middle|bottom`), `callouts`, `hook`. Пустая строка сбрасывает поле к пресету,
+недопустимые значения игнорируются. Превью и экспорт читают сохранённый вид.
+
+### `PATCH /projects/{project_id}/clip-candidates/look` → `200`
+
+Один стиль для нескольких клипов. Тело: `clip_ids` (пустой список — все принятые клипы
+проекта), `look`, `reset` (сначала вернуть вид к значениям по умолчанию), `motion_preset`,
+`captions`. Ответ — список изменённых клипов. Неизвестный или чужой id → `404`, при этом
+ничего не меняется.
 
 ### `DELETE /clip-candidates/{clip_id}` → `204`
 

@@ -418,3 +418,56 @@ def test_low_score_candidates_are_dropped_and_the_best_wins_overlap(clip_setup):
     reasons = {item["title"]: item["reason"] for item in outcome.skipped}
     assert reasons["Weaker"] == "duplicate_overlap"
     assert reasons["Boring"] in {"low_score", "duration_out_of_range", "no_words_in_range"}
+
+
+def test_clip_look_is_saved_per_clip_and_in_batch(client, clip_setup):
+    headers, project, _transcript, _job = clip_setup
+    base = f"/api/v1/projects/{project['id']}/clip-candidates"
+    first = client.get(base, headers=headers).json()[0]
+    created = client.post(
+        base, headers=headers, json={"start_ms": 0, "end_ms": 1500, "title": "Manual"}
+    )
+    assert created.status_code == 201, created.text
+    second = created.json()
+
+    single = client.patch(
+        f"/api/v1/clip-candidates/{first['id']}",
+        headers=headers,
+        json={
+            "look": {"text_color": "#ffee00", "position": "top"},
+            "motion_preset": "premium_editorial",
+        },
+    )
+    assert single.status_code == 200, single.text
+    assert single.json()["edit"]["look"]["text_color"] == "#FFEE00"
+    assert single.json()["motion_preset"] == "premium_editorial"
+
+    # Ничего не выбрано — стиль ложится на все принятые клипы.
+    client.patch(
+        f"/api/v1/clip-candidates/{second['id']}", headers=headers, json={"status": "accepted"}
+    )
+    batch = client.patch(
+        f"{base}/look", headers=headers, json={"look": {"accent_color": "#22C55E"}}
+    )
+    assert batch.status_code == 200, batch.text
+    assert [clip["id"] for clip in batch.json()] == [second["id"]]
+
+    # Выбранные клипы и сброс: прежний цвет текста исчезает.
+    picked = client.patch(
+        f"{base}/look",
+        headers=headers,
+        json={"clip_ids": [first["id"]], "reset": True, "look": {"size": "l"}},
+    )
+    assert picked.status_code == 200, picked.text
+    look = picked.json()[0]["edit"]["look"]
+    assert look["text_color"] is None and look["size"] == "l" and look["position"] == "auto"
+
+    # Стиль переживает перезагрузку списка.
+    reloaded = {clip["id"]: clip for clip in client.get(base, headers=headers).json()}
+    assert reloaded[second["id"]]["edit"]["look"]["accent_color"] == "#22C55E"
+    assert reloaded[first["id"]]["edit"]["look"]["size"] == "l"
+
+    unknown = client.patch(
+        f"{base}/look", headers=headers, json={"clip_ids": ["missing"], "look": {"size": "s"}}
+    )
+    assert unknown.status_code == 404

@@ -389,6 +389,14 @@ const en: Dictionary = {
   "look.where.top": "at the top",
   "look.where.middle": "in the middle",
   "look.where.bottom": "at the bottom",
+  "styleCard.title": "Caption style",
+  "styleCard.none": "Accept or select clips to style them.",
+  "styleCard.forSelected": "Applies to {n} selected clips",
+  "styleCard.forAccepted": "Nothing selected: applies to all {n} accepted clips",
+  "styleCard.mixed": "The clips have different styles; the first one is shown. Applying sets one style for all.",
+  "styleCard.apply": "Apply style",
+  "styleCard.reset": "Reset to default",
+  "styleCard.saved": "Saved for {n} clips. Re-render previews to see it.",
 };
 
 const ru: Dictionary = {
@@ -772,6 +780,14 @@ const ru: Dictionary = {
   "look.where.top": "сверху",
   "look.where.middle": "посередине",
   "look.where.bottom": "снизу",
+  "styleCard.title": "Стиль субтитров",
+  "styleCard.none": "Примите или выделите клипы, чтобы задать им стиль.",
+  "styleCard.forSelected": "Применится к выбранным клипам: {n}",
+  "styleCard.forAccepted": "Ничего не выбрано: применится ко всем принятым клипам ({n})",
+  "styleCard.mixed": "У клипов разные стили, показан стиль первого. После применения у всех будет один.",
+  "styleCard.apply": "Применить стиль",
+  "styleCard.reset": "Сбросить по умолчанию",
+  "styleCard.saved": "Сохранено для клипов: {n}. Перерендерите превью, чтобы увидеть.",
 };
 
 const DICTIONARIES: Record<Locale, Dictionary> = { en, ru };

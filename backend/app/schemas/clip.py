@@ -93,6 +93,24 @@ class ClipUpdate(APIModel):
     explanation: Annotated[str, StringConstraints(max_length=4000)] | None = None
     edited_transcript: Annotated[str, StringConstraints(max_length=8000)] | None = None
     status: ClipStatus | None = None
+    motion_preset: Annotated[str, StringConstraints(max_length=32)] | None = None
+    captions: bool | None = None
+    #: Частичный вид субтитров (см. PreviewRequest.look); сливается с сохранённым.
+    look: dict[str, Any] | None = None
+
+
+class ClipLookBatch(APIModel):
+    """Один вид субтитров для нескольких клипов проекта.
+
+    `clip_ids` пуст — применяется ко всем принятым клипам проекта.
+    """
+
+    clip_ids: list[str] = Field(default_factory=list, max_length=200)
+    look: dict[str, Any] | None = None
+    #: Полная замена вида на значения по умолчанию перед слиянием с `look`.
+    reset: bool = False
+    motion_preset: Annotated[str, StringConstraints(max_length=32)] | None = None
+    captions: bool | None = None
 
 
 class ClipsAnalyzeRequest(APIModel):
