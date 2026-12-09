@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, Loader2, Wand2 } from "lucide-react";
+import { ArrowLeft, Check, Loader2, Wand2 } from "lucide-react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -158,6 +158,16 @@ export default function ProjectPage() {
     }
   }
 
+
+  async function acceptAllClips() {
+    const proposed = clips.filter((clip) => clip.status === "proposed");
+    if (proposed.length === 0) return;
+    await Promise.all(
+      proposed.map((clip) => api.clips.update(clip.id, { status: "accepted" })),
+    );
+    await reloadClips();
+  }
+
   async function reanalyzeClips() {
     setError(null);
     try {
@@ -278,16 +288,7 @@ export default function ProjectPage() {
               )}
             </Button>
 
-            <div className="mt-5 space-y-2">
-              <p className="text-xs font-medium uppercase tracking-wide text-muted">
-                {t("project.candidates.instructions")}
-              </p>
-              <Textarea
-                rows={2}
-                value={instructions}
-                onChange={(event) => setInstructions(event.target.value)}
-                placeholder={t("project.candidates.instructionsPlaceholder")}
-              />
+            <div className="mt-4">
               <Button
                 variant="secondary"
                 className="w-full"
@@ -303,6 +304,8 @@ export default function ProjectPage() {
         </div>
 
         <div className="space-y-6">
+          <ExportsPanel projectId={projectId} />
+
           <TranscriptPanel
             transcript={transcript}
             onSegmentSaved={(updated: Segment) =>
@@ -319,7 +322,17 @@ export default function ProjectPage() {
             }
           />
 
-          <ExportsPanel projectId={projectId} />
+          <div className="flex justify-end">
+            <Button
+              size="sm"
+              variant="secondary"
+              disabled={busy || clips.every((clip) => clip.status !== "proposed")}
+              onClick={() => void acceptAllClips()}
+            >
+              <Check size={13} />
+              {t("project.candidates.acceptAll")}
+            </Button>
+          </div>
 
           <CandidatesList
             clips={clips}

@@ -75,23 +75,6 @@ export default function DashboardPage() {
         </Button>
       </div>
 
-      <div className="mb-6 flex flex-wrap gap-2">
-        {FILTERS.map((item) => (
-          <button
-            key={item.id}
-            type="button"
-            onClick={() => setFilter(item.id)}
-            className={cn(
-              "rounded-full border px-3 py-1 text-xs font-medium transition-colors",
-              filter === item.id
-                ? "border-accent/60 bg-accent/15 text-accent-soft"
-                : "border-line text-muted hover:text-ink",
-            )}
-          >
-            {t(item.key)}
-          </button>
-        ))}
-      </div>
 
       {error && (
         <div className="mb-6 rounded-lg border border-danger/30 bg-danger/10 px-4 py-3 text-sm text-danger">

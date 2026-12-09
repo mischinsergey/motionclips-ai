@@ -7,12 +7,17 @@ import { useState } from "react";
 import { SiteFooter, SiteHeader } from "@/components/site-header";
 import { cn } from "@/lib/cn";
 import { useI18n } from "@/lib/i18n";
-import { PLANS, YEARLY_DISCOUNT, formatRub } from "@/lib/site";
+import { PLANS, YEARLY_DISCOUNT } from "@/lib/site";
 
 const FAQ = ["p1", "p2", "p3", "p4"];
 
 export default function PricingPage() {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
+
+  // Цены хранятся в рублях; в английской локали показываем доллары.
+  const USD_RATE = 100;
+  const formatPrice = (rub: number) =>
+    locale === "en" ? `$${Math.round(rub / USD_RATE)}` : `${new Intl.NumberFormat("ru-RU").format(Math.round(rub))} ₽`;
   const [yearly, setYearly] = useState(false);
 
   return (
@@ -68,12 +73,12 @@ export default function PricingPage() {
               <p className="text-sm font-medium">{t(`plan.${plan.id}`)}</p>
               <p className="mt-1 text-xs text-muted">{t(`plan.${plan.id}.for`)}</p>
               <p className="mt-5 text-3xl font-semibold tabular-nums">
-                {free ? t("plan.freePrice") : formatRub(price)}
+                {free ? t("plan.freePrice") : formatPrice(plan.priceMonthly)}
                 {!free && <span className="text-sm font-normal text-muted"> / {t("plan.month")}</span>}
               </p>
               {!free && yearly && (
                 <p className="mt-1 text-xs text-muted">
-                  {t("pricing.billedYearly").replace("{sum}", formatRub(price * 12))}
+                  {t("pricing.billedYearly").replace("{sum}", formatPrice(plan.priceMonthly * 12))}
                 </p>
               )}
               <p className="mt-3 text-sm text-ink">
