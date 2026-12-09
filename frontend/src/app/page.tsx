@@ -18,12 +18,12 @@ import { useI18n } from "@/lib/i18n";
 import { readTokens } from "@/lib/storage";
 
 const FEATURES = [
-  { icon: ScanFace, title: "reframe", body: "land.feature.reframe" },
-  { icon: AudioLines, title: "captions", body: "land.feature.captions" },
-  { icon: Sparkles, title: "picks", body: "land.feature.picks" },
-  { icon: ShieldCheck, title: "claims", body: "land.feature.claims" },
-  { icon: Layers, title: "styles", body: "land.feature.styles" },
-  { icon: Gauge, title: "fast", body: "land.feature.fast" },
+  { icon: ScanFace, title: "reframe", body: "land.featureDesc.reframe" },
+  { icon: AudioLines, title: "captions", body: "land.featureDesc.captions" },
+  { icon: Sparkles, title: "picks", body: "land.featureDesc.picks" },
+  { icon: ShieldCheck, title: "claims", body: "land.featureDesc.claims" },
+  { icon: Layers, title: "styles", body: "land.featureDesc.styles" },
+  { icon: Gauge, title: "fast", body: "land.featureDesc.fast" },
 ];
 
 const STEPS = ["land.step1", "land.step2", "land.step3", "land.step4"];
