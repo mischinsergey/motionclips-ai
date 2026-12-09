@@ -23,6 +23,7 @@ from app.core.security import (
 from app.db.models.user import User
 from app.db.models.workspace import WorkspaceMember
 from app.schemas.auth import RegisterRequest, TokenPair
+from app.services import referrals
 from app.services.brand_kits import ensure_default_brand_kit
 from app.services.workspaces import create_workspace
 
@@ -67,6 +68,10 @@ def register_user(session: Session, payload: RegisterRequest) -> tuple[User, str
         session, user, name=f"{(payload.display_name or email.split('@')[0]).strip()}'s workspace"
     )
     ensure_default_brand_kit(session, user, workspace.id)
+    referrals.ensure_code(session, user)
+    referrals.apply_referral(
+        session, new_user=user, workspace=workspace, code=payload.referral_code
+    )
 
     confirmation_token: str | None = None
     if settings.auth_email_confirmation_required:

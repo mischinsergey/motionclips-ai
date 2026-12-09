@@ -125,6 +125,8 @@ class Settings(BaseSettings):
     usage_reserve_mode: Literal["strict", "soft"] = "strict"
     # Стартовый баланс нового рабочего пространства (ТЗ §16.1: без unlimited-планов).
     credits_default_balance: int = 1000
+    #: Бонус за приглашённого друга: получают и новый пользователь, и пригласивший.
+    referral_bonus_credits: int = 300
 
     # ------------------------------------------------------------------
     @field_validator("app_secret_key")

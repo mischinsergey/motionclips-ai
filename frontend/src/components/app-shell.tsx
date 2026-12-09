@@ -15,6 +15,9 @@ const NAV = [
   { href: "/brand-kit", key: "nav.brandKit", enabled: true },
   { href: "/media", key: "nav.media", enabled: true },
   { href: "/billing", key: "nav.billing", enabled: true },
+  { href: "/pricing", key: "nav.pricing", enabled: true },
+  { href: "/referral", key: "nav.referral", enabled: true },
+  { href: "/contacts", key: "nav.contacts", enabled: true },
 ];
 
 export function AppShell({ children }: { children: React.ReactNode }) {
@@ -49,7 +52,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <span className="text-sm font-semibold tracking-tight">MotionClips AI</span>
           </Link>
 
-          <nav className="hidden items-center gap-1 md:flex">
+          <nav className="hidden items-center gap-0.5 lg:flex">
             {NAV.filter((item) => item.enabled).map((item) => {
               const active = pathname === item.href || pathname.startsWith(`${item.href}/`);
               return (
@@ -57,7 +60,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   key={item.href}
                   href={item.href}
                   className={cn(
-                    "rounded-lg px-3 py-1.5 text-sm transition-colors",
+                    "whitespace-nowrap rounded-lg px-2.5 py-1.5 text-sm transition-colors",
                     active
                       ? "bg-white/10 text-ink"
                       : "text-muted hover:bg-white/5 hover:text-ink",
@@ -77,7 +80,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             >
               {locale === "ru" ? "EN" : "RU"}
             </button>
-            <span className="hidden text-xs text-muted sm:inline">{user.email}</span>
+            <span className="hidden text-xs text-muted xl:inline">{user.email}</span>
             <Button size="sm" variant="secondary" onClick={() => void signOut()}>
               <LogOut size={13} />
               {t("common.signOut")}

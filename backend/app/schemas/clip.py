@@ -64,6 +64,9 @@ class PreviewRequest(APIModel):
     remove_fillers: bool | None = None
     zooms: bool | None = None
     captions: bool | None = None
+    #: Вид субтитров и плашек: style, highlight, text_color, accent_color, font, size,
+    #: uppercase, position (auto|top|middle|bottom), callouts, hook. Пустая строка — как в пресете.
+    look: dict[str, Any] | None = None
 
 
 class PreviewUrlOut(APIModel):

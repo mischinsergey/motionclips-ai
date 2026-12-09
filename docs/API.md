@@ -378,7 +378,7 @@ data: {}
     "warnings": [],
     "status": "proposed",
     "is_manual": false,
-    "prompt_version": "clip-analysis-v1",
+    "prompt_version": "clip-analysis-v2",
     "llm_provider": "mock",
     "llm_model": "mock-clip-analyzer-v1"
   }

@@ -1,15 +1,16 @@
 "use client";
 
-import { Loader2, Play, Scissors, Video } from "lucide-react";
+import { Loader2, Palette, Play, Scissors, Video } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 
+import { CaptionStyleEditor, DEFAULT_LOOK, lookPayload } from "@/components/caption-style-editor";
 import { Button } from "@/components/ui/button";
 import { API_BASE } from "@/lib/api";
 import { api } from "@/lib/client";
 import { useI18n } from "@/lib/i18n";
 import { streamJobProgress } from "@/lib/sse";
 import { readTokens } from "@/lib/storage";
-import type { ClipCandidate, EditPace } from "@/lib/types";
+import type { CaptionLook, ClipCandidate, EditPace } from "@/lib/types";
 
 const MODES = [
   { value: "center", key: "preview.mode.center" },
@@ -30,6 +31,8 @@ const STYLES = [
   { value: "premium_editorial", label: "Premium Editorial" },
 ];
 
+const whereOf = (y: number) => (y < 0.35 ? "top" : y < 0.6 ? "middle" : "bottom");
+
 const seconds = (ms: number | undefined) => ((ms ?? 0) / 1000).toFixed(1);
 
 /** Вертикальное превью клипа: рендер в фоне и проигрывание результата. */
@@ -48,6 +51,8 @@ export function ClipPreviewPanel({
   const [fillers, setFillers] = useState<boolean>(clip.edit?.settings.remove_fillers ?? true);
   const [zooms, setZooms] = useState<boolean>(clip.edit?.settings.zooms ?? true);
   const [captions, setCaptions] = useState<boolean>(clip.captions_enabled ?? true);
+  const [look, setLook] = useState<CaptionLook>({ ...DEFAULT_LOOK, ...(clip.edit?.look ?? {}) });
+  const [lookOpen, setLookOpen] = useState(false);
   const [rendering, setRendering] = useState(false);
   const [progress, setProgress] = useState(0);
   const [source, setSource] = useState<string | null>(null);
@@ -88,6 +93,7 @@ export function ClipPreviewPanel({
         pace,
         remove_fillers: fillers,
         zooms,
+        look: lookPayload(look),
       });
       await streamJobProgress(job.id, {
         token: tokens.access_token,
@@ -208,6 +214,11 @@ export function ClipPreviewPanel({
           </label>
         </div>
 
+        <Button size="sm" variant="secondary" onClick={() => setLookOpen((current) => !current)}>
+          <Palette size={13} />
+          {t("look.title")}
+        </Button>
+
         <Button size="sm" onClick={() => void render()} disabled={rendering}>
           {rendering ? (
             <>
@@ -237,6 +248,10 @@ export function ClipPreviewPanel({
         )}
       </div>
 
+      {lookOpen && (
+        <CaptionStyleEditor look={look} preset={style || clip.motion_preset || "bold_creator"} onChange={setLook} />
+      )}
+
       {ready && last.duration_ms !== undefined && (
         <p className="mt-2 flex items-center gap-1.5 text-[11px] text-muted">
           <Scissors size={12} className="text-accent" />
@@ -244,6 +259,12 @@ export function ClipPreviewPanel({
             .replace("{from}", seconds(last.source_ms))
             .replace("{to}", seconds(last.duration_ms))
             .replace("{cuts}", String(last.cuts ?? 0))}
+          {last.layout && last.layout.faces.length > 0 && (
+            <span className="text-muted/80">
+              {" · "}
+              {t("look.placed").replace("{where}", t(`look.where.${whereOf(last.layout.caption_y)}`))}
+            </span>
+          )}
         </p>
       )}
 

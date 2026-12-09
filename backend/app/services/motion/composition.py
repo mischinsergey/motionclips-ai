@@ -87,9 +87,8 @@ def build_clip_composition(
     duration_ms: int,
     caption_line_count: int,
     brand_kit_id: str | None = None,
-    has_logo: bool = False,
 ) -> Composition:
-    """Собирает композицию клипа: видео-фон + слой субтитров (+ логотип)."""
+    """Собирает композицию клипа: видео-фон + слой субтитров."""
     layers: list[Layer] = [
         Layer(
             id="captions",
@@ -113,19 +112,6 @@ def build_clip_composition(
             animation_out=Animation(type="fade", duration_ms=180),
         )
     ]
-
-    if has_logo:
-        layers.append(
-            Layer(
-                id="logo",
-                type="logo",
-                start_ms=0,
-                end_ms=max(1, duration_ms),
-                z_index=20,
-                properties={"position": "bottom_right", "asset": "brand_kit.logo_asset_id"},
-                animation_in=Animation(type="fade", duration_ms=250),
-            )
-        )
 
     return Composition(
         canvas=Canvas(width=width, height=height, fps=fps),

@@ -7,8 +7,8 @@ import { Hook } from "./Hook";
 import type { OverlayProps } from "./types";
 
 /**
- * Графический слой смонтированного клипа: хук, субтитры по словам, плашки по смыслу,
- * прогресс-бар и логотип. Рендерится в прозрачный ProRes 4444 и накладывается FFmpeg.
+ * Графический слой смонтированного клипа: субтитры по словам, плашки-образы,
+ * прогресс-бар. Рендерится в прозрачный ProRes 4444 и накладывается FFmpeg.
  */
 export const ClipOverlay: React.FC<OverlayProps> = ({
   style,
@@ -17,7 +17,6 @@ export const ClipOverlay: React.FC<OverlayProps> = ({
   callouts,
   cuts,
   showProgress,
-  logoDataUrl,
 }) => {
   const frame = useCurrentFrame();
   const { durationInFrames, width } = useVideoConfig();
@@ -36,21 +35,6 @@ export const ClipOverlay: React.FC<OverlayProps> = ({
             width: `${progress * 100}%`,
             backgroundColor: style.accent,
             boxShadow: `0 0 ${16 * scale}px ${style.accent}`,
-          }}
-        />
-      )}
-
-      {logoDataUrl && (
-        <img
-          src={logoDataUrl}
-          alt=""
-          style={{
-            position: "absolute",
-            top: 240 * scale,
-            right: 60 * scale,
-            height: 72 * scale,
-            objectFit: "contain",
-            opacity: 0.9,
           }}
         />
       )}

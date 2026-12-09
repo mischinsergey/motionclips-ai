@@ -121,7 +121,7 @@ def test_analysis_creates_candidates_for_project(client, clip_setup):
     first = clips[0]
     assert first["status"] == "proposed"
     assert first["is_manual"] is False
-    assert first["prompt_version"] == "clip-analysis-v1"
+    assert first["prompt_version"] == "clip-analysis-v2"
     assert first["llm_provider"] == "mock"
     assert first["duration_ms"] == first["end_ms"] - first["start_ms"]
     assert 1500 <= first["duration_ms"] <= 4000 * 1.2
@@ -389,3 +389,32 @@ def test_invalid_model_output_raises_validation_error(clip_setup):
     _headers, project, _transcript, _job = clip_setup
     with pytest.raises(ValidationError):
         _analyze_with(project["id"], FakeLlm([_candidate(editorial_score=150)]))
+
+
+def test_weak_and_housekeeping_fragments_are_filtered():
+    from app.services.clip_analysis import is_housekeeping, opening_penalty
+
+    assert is_housekeeping("Не забудьте подписаться на канал и ставьте лайк")
+    assert not is_housekeeping("Мы потеряли половину выручки за месяц")
+    assert opening_penalty("И вот тогда мы поняли") > 0
+    assert opening_penalty("Всем привет, сегодня поговорим") > 0
+    assert opening_penalty("Иван потерял всё за один день") == 0
+    assert opening_penalty("Мы потеряли половину выручки") == 0
+
+
+def test_low_score_candidates_are_dropped_and_the_best_wins_overlap(clip_setup):
+    _headers, project, _transcript, _job = clip_setup
+    outcome = _analyze_with(
+        project["id"],
+        FakeLlm(
+            [
+                _candidate(start_ms=0, end_ms=2000, title="Weaker", editorial_score=72),
+                _candidate(start_ms=100, end_ms=2100, title="Stronger", editorial_score=90),
+                _candidate(start_ms=2100, end_ms=4000, title="Boring", editorial_score=30),
+            ]
+        ),
+    )
+    assert [clip.title for clip in outcome.created] == ["Stronger"]
+    reasons = {item["title"]: item["reason"] for item in outcome.skipped}
+    assert reasons["Weaker"] == "duplicate_overlap"
+    assert reasons["Boring"] in {"low_score", "duration_out_of_range", "no_words_in_range"}

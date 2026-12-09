@@ -29,12 +29,21 @@ export const api = {
   auth: {
     login: (email: string, password: string) =>
       request<TokenPair>("/auth/login", { method: "POST", body: { email, password }, token: null }),
-    register: (email: string, password: string, displayName: string) =>
+    referral: () =>
+      request<{ code: string; invited: number; credits_earned: number; bonus: number }>(
+        "/auth/referral",
+      ),
+    register: (email: string, password: string, displayName: string, referralCode?: string | null) =>
       request<{ user: User; tokens: TokenPair; email_confirmation_token: string | null }>(
         "/auth/register",
         {
           method: "POST",
-          body: { email, password, display_name: displayName || null },
+          body: {
+            email,
+            password,
+            display_name: displayName || null,
+            referral_code: referralCode || null,
+          },
           token: null,
         },
       ),
@@ -46,16 +55,6 @@ export const api = {
   brandKits: {
     list: (workspaceId: string) =>
       request<BrandKit[]>(`/brand-kits?workspace_id=${encodeURIComponent(workspaceId)}`),
-    uploadLogo: (kitId: string, payload: Record<string, unknown>) =>
-      request<{ brand_kit_id: string; asset_id: string; provider: string; preview: string }>(
-        `/brand-kits/${kitId}/logo/upload`,
-        { method: "POST", body: payload },
-      ),
-    generateLogo: (kitId: string, payload: Record<string, unknown>) =>
-      request<{ brand_kit_id: string; asset_id: string; provider: string; preview: string }>(
-        `/brand-kits/${kitId}/logo/generate`,
-        { method: "POST", body: payload },
-      ),
     create: (workspaceId: string, payload: Record<string, unknown>) =>
       request<BrandKit>("/brand-kits", {
         method: "POST",

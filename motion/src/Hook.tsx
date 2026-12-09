@@ -26,7 +26,8 @@ export const Hook: React.FC<{ hook: HookProps; style: OverlayStyle; scale: numbe
     <div
       style={{
         position: "absolute",
-        top: height * 0.17,
+        top: height * style.calloutY,
+        translate: "0 -50%",
         left: 70 * scale,
         right: 70 * scale,
         display: "flex",

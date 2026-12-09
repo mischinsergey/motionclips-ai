@@ -3,11 +3,12 @@
 Шаги:
 1. окно 9:16 (Auto Reframe);
 2. план монтажа: вырезка пауз и заминок по словам транскрипта и тишине в аудио;
-3. акцентные моменты: модель (или эвристика) находит числа, цитаты, списки, сравнения;
-   они дают плашки и более сильный панч-зум на этих кусках;
-4. графический слой Remotion на шкале уже смонтированного клипа: хук, субтитры по словам,
-   плашки, прогресс-бар, логотип;
-5. один проход FFmpeg: склейки, зумы, наложение графики, выравнивание громкости.
+3. акцентные моменты: модель (или эвристика) находит числа, рост/падение, было → стало и
+   яркие образы; они дают плашки-образы без слов и более сильный панч-зум на этих кусках;
+4. раскладка: лица в кадре → место для субтитров и плашек, чтобы не закрывать говорящего;
+5. графический слой Remotion на шкале уже смонтированного клипа: субтитры по словам в стиле,
+   который выбрал пользователь, плашки, прогресс-бар;
+6. один проход FFmpeg: склейки, зумы, наложение графики, выравнивание громкости.
 
 Превью и экспорт отличаются только размером кадра и качеством кодирования, поэтому
 пользователь видит в превью ровно тот монтаж, который получит в файле.
@@ -30,7 +31,6 @@ from app.db.models.clip import ClipCandidate
 from app.db.models.media import MediaAsset
 from app.db.models.project import Project
 from app.db.models.transcript import Transcript
-from app.services.brand_logo import brand_logo_data_url
 from app.services.motion.captions import CaptionWord, build_ass
 from app.services.motion.composition import Composition, build_clip_composition, check_safe_area
 from app.services.motion.edit_plan import (
@@ -41,7 +41,9 @@ from app.services.motion.edit_plan import (
     build_plan,
     scale_zoom,
 )
-from app.services.motion.moments import detect_moments, heuristic_moments
+from app.services.motion.layout import Layout, choose_layout, detect_face_bands
+from app.services.motion.look import CaptionLook
+from app.services.motion.moments import MOMENTS_PROMPT_VERSION, detect_moments, heuristic_moments
 from app.services.motion.overlays import build_overlays
 from app.services.motion.presets import MotionPreset, get_preset, scaled
 from app.services.motion.remotion import build_request, caption_lines, render_overlay
@@ -53,7 +55,7 @@ from app.services.reframe import ReframePlan, plan_reframe
 logger = logging.getLogger(__name__)
 
 #: Версия логики монтажа: попадает в метаданные экспорта, чтобы результат был воспроизводим.
-EDIT_VERSION = "edit-v1"
+EDIT_VERSION = "edit-v2"
 
 
 @dataclass(slots=True)
@@ -73,6 +75,7 @@ class RenderedClip:
     callouts: int
     safe_area_ok: bool
     text_box: dict[str, int]
+    layout: Layout | None = None
     warnings: list[str] = field(default_factory=list)
 
     def edit_summary(self) -> dict[str, Any]:
@@ -83,6 +86,7 @@ class RenderedClip:
                 "graphics": self.graphics,
                 "callouts": self.callouts,
                 "caption_lines": self.caption_lines,
+                "layout": self.layout.as_json() if self.layout else None,
             }
         )
         return summary
@@ -98,6 +102,48 @@ def resolve_preset(session: Session, clip: ClipCandidate, project: Project, heig
 
 def edit_settings(clip: ClipCandidate) -> EditSettings:
     return EditSettings.from_json((clip.edit_json or {}).get("settings"))
+
+
+def caption_look(clip: ClipCandidate) -> CaptionLook:
+    return CaptionLook.from_json((clip.edit_json or {}).get("look"))
+
+
+def clip_layout(
+    clip: ClipCandidate,
+    *,
+    source_path: Path,
+    reframe: ReframePlan,
+    preset: MotionPreset,
+    look: CaptionLook,
+    zoom: ZoomStyle,
+) -> Layout:
+    """Место субтитров и плашек. Полосы лиц кэшируются в клипе по границам и кадрированию."""
+    crop = reframe.crop
+    xs = [x for _, x in reframe.keyframes] or [crop.x]
+    left, right = min(xs), max(xs) + crop.width
+    key = f"{clip.start_ms}-{clip.end_ms}-{left}-{right}-{zoom.punch:.2f}"
+    cached = (clip.edit_json or {}).get("faces")
+    if isinstance(cached, dict) and cached.get("key") == key:
+        bands = [tuple(band) for band in cached.get("bands") or []]
+    else:
+        try:
+            bands = detect_face_bands(
+                source_path,
+                start_ms=clip.start_ms,
+                end_ms=clip.end_ms,
+                crop_x=left,
+                crop_width=right - left,
+                crop_height=crop.height,
+                zoom=max(1.0, zoom.punch),
+                focus_y=zoom.focus_y,
+            )
+        except Exception as exc:  # noqa: BLE001 - без раскладки остаются позиции пресета
+            logger.info("face layout skipped: %s", exc)
+            bands = []
+        data = dict(clip.edit_json or {})
+        data["faces"] = {"key": key, "bands": [list(band) for band in bands]}
+        clip.edit_json = data
+    return choose_layout(bands, position=look.position, default_caption_y=preset.caption_y)
 
 
 def source_words(session: Session, clip: ClipCandidate) -> list[SourceWord]:
@@ -136,7 +182,7 @@ def merge_word_pieces(words: list[SourceWord]) -> list[SourceWord]:
 def _moments_key(clip: ClipCandidate, words: list[SourceWord]) -> str:
     text = " ".join(word.text for word in words)
     digest = hashlib.sha1(text.encode("utf-8")).hexdigest()[:12]  # noqa: S324 - не для защиты
-    return f"{clip.start_ms}-{clip.end_ms}-{digest}"
+    return f"{MOMENTS_PROMPT_VERSION}-{clip.start_ms}-{clip.end_ms}-{digest}"
 
 
 def clip_moments(
@@ -255,8 +301,13 @@ def render_edited_clip(
     if not clip.captions_enabled:
         edit.words = []
 
+    report(32, "Keeping captions off faces")
+    look = caption_look(clip)
+    layout = clip_layout(
+        clip, source_path=source_path, reframe=reframe, preset=preset, look=look, zoom=zoom
+    )
+
     report(36, "Rendering motion graphics")
-    brand = session.get(BrandKit, project.brand_kit_id) if project.brand_kit_id else None
     overlay_request = build_request(
         plan=edit,
         preset=preset,
@@ -266,8 +317,9 @@ def render_edited_clip(
         clip_start_ms=clip.start_ms,
         hook_text=clip.title or "",
         moments=moments,
-        logo_data_url=brand_logo_data_url(session, storage, brand),
         captions=clip.captions_enabled,
+        look=look,
+        layout=layout,
     )
     overlay_video = render_overlay(overlay_request, work_dir)
 
@@ -353,6 +405,7 @@ def render_edited_clip(
         callouts=len(overlay_request.callouts),
         safe_area_ok=safe_ok,
         text_box=text_box,
+        layout=layout,
         warnings=list(reframe.warnings),
     )
 
@@ -360,6 +413,8 @@ def render_edited_clip(
 __all__ = [
     "EDIT_VERSION",
     "RenderedClip",
+    "caption_look",
+    "clip_layout",
     "clip_moments",
     "edit_settings",
     "merge_word_pieces",

@@ -11,7 +11,7 @@ import {
 } from "react";
 
 import { api } from "./client";
-import { readTokens, writeTokens } from "./storage";
+import { readReferral, readTokens, writeReferral, writeTokens } from "./storage";
 import type { TokenPair, User, Workspace } from "./types";
 
 interface AuthValue {
@@ -92,7 +92,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const signUp = useCallback(
     async (email: string, password: string, name: string) => {
-      const result = await api.auth.register(email, password, name);
+      const result = await api.auth.register(email, password, name, readReferral());
+      writeReferral(null);
       await applySession(result.tokens);
       router.push("/dashboard");
     },

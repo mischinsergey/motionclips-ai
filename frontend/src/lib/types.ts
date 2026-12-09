@@ -179,12 +179,10 @@ export interface BrandKit {
   id: string;
   workspace_id: string;
   name: string;
-  logo_asset_id: string | null;
   colors_json: Record<string, string>;
   font_config: Record<string, unknown>;
   caption_config: Record<string, unknown>;
   motion_preset: string;
-  logo_position: string;
   cta_style: string;
   glossary: string[];
   is_default: boolean;
@@ -262,8 +260,29 @@ export interface EditSettings {
   zooms: boolean;
 }
 
+export type CaptionPosition = "auto" | "top" | "middle" | "bottom";
+export type CaptionAnimation = "pop" | "karaoke" | "fade";
+export type CaptionHighlight = "box" | "color" | "none";
+export type CaptionFont = "black" | "impact" | "clean" | "serif" | "mono";
+export type CaptionSize = "s" | "m" | "l";
+
+/** Вид субтитров и плашек клипа. null — как в выбранном стиле (пресете). */
+export interface CaptionLook {
+  style: CaptionAnimation | null;
+  highlight: CaptionHighlight | null;
+  text_color: string | null;
+  accent_color: string | null;
+  font: CaptionFont | null;
+  size: CaptionSize;
+  uppercase: boolean | null;
+  position: CaptionPosition;
+  callouts: boolean;
+  hook: boolean;
+}
+
 export interface ClipEdit {
   settings: EditSettings;
+  look?: CaptionLook;
   /** Итог последнего монтажа: сколько вырезано и сколько склеек. */
   last: {
     source_ms?: number;
@@ -273,6 +292,7 @@ export interface ClipEdit {
     fillers_removed?: number;
     callouts?: number;
     graphics?: string;
+    layout?: { caption_y: number; callout_y: number; faces: number[][]; position: string } | null;
   };
   moments: number;
 }
@@ -285,4 +305,6 @@ export interface PreviewOptions {
   pace?: EditPace;
   remove_fillers?: boolean;
   zooms?: boolean;
+  /** Пустая строка в поле сбрасывает его к пресету. */
+  look?: Partial<Record<keyof CaptionLook, string | boolean | null>>;
 }

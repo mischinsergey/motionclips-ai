@@ -27,6 +27,7 @@ from app.services import jobs as jobs_service
 from app.services.clips import get_project_for_user
 from app.services.motion import list_presets
 from app.services.motion.edit_plan import EditSettings
+from app.services.motion.look import CaptionLook
 from app.services.transcripts import latest_transcript
 from app.worker.handlers import TASK_CLIP_ANALYSIS, TASK_PREVIEW_RENDER
 
@@ -39,6 +40,7 @@ def _edit_out(clip: ClipCandidate) -> dict:
     moments = data.get("moments") or {}
     return {
         "settings": EditSettings.from_json(data.get("settings")).as_json(),
+        "look": CaptionLook.from_json(data.get("look")).as_json(),
         "last": data.get("last") or {},
         "moments": len(moments.get("items") or []),
     }
@@ -223,6 +225,12 @@ def request_preview(
             zooms=body.zooms if body.zooms is not None else current.zooms,
         )
         clip.edit_json = {**(clip.edit_json or {}), "settings": updated.as_json()}
+    if body.look is not None:
+        current_look = CaptionLook.from_json((clip.edit_json or {}).get("look"))
+        clip.edit_json = {
+            **(clip.edit_json or {}),
+            "look": current_look.merged(body.look).as_json(),
+        }
     clip.preview_status = "rendering"
     clip.preview_error = None
     session.commit()

@@ -10,6 +10,7 @@ import { Label } from "@/components/ui/label";
 import { useAuth } from "@/lib/auth";
 import { ApiError } from "@/lib/client";
 import { useI18n } from "@/lib/i18n";
+import { captureReferral } from "@/lib/storage";
 
 export function AuthForm({ mode }: { mode: "login" | "register" }) {
   const { t } = useI18n();
@@ -20,6 +21,10 @@ export function AuthForm({ mode }: { mode: "login" | "register" }) {
   const [name, setName] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    captureReferral();
+  }, []);
 
   useEffect(() => {
     if (!loading && user) router.replace("/dashboard");

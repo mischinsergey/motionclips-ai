@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, Loader2, Sparkles } from "lucide-react";
+import { Check, Loader2 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 
 import { AppShell } from "@/components/app-shell";
@@ -20,7 +20,6 @@ const PRESET_NAMES: Record<string, string> = {
   premium_editorial: "Premium Editorial",
 };
 const PRESETS = Object.keys(PRESET_NAMES);
-const LOGO_POSITIONS = ["bottom_right", "bottom_left", "top_right", "top_left", "none"];
 
 export default function BrandKitPage() {
   const { t } = useI18n();
@@ -32,24 +31,6 @@ export default function BrandKitPage() {
   const [accent, setAccent] = useState("#F97316");
   const [font, setFont] = useState("Inter");
   const [preset, setPreset] = useState(PRESETS[0]);
-  const [logoPosition, setLogoPosition] = useState(LOGO_POSITIONS[0]);
-  const [logoPreview, setLogoPreview] = useState<string | null>(null);
-  const [logoBusy, setLogoBusy] = useState(false);
-  const [logoStyle, setLogoStyle] = useState("minimal");
-
-  async function generateLogo() {
-    if (!kit) return;
-    setLogoBusy(true);
-    try {
-      const result = await api.brandKits.generateLogo(kit.id, {
-        brand_name: name,
-        style: logoStyle,
-      });
-      setLogoPreview(result.preview);
-    } finally {
-      setLogoBusy(false);
-    }
-  }
   const [glossary, setGlossary] = useState("");
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
@@ -63,7 +44,6 @@ export default function BrandKitPage() {
     setAccent(String(loaded.colors_json.accent ?? "#F97316"));
     setFont(String(loaded.font_config.family ?? "Inter"));
     setPreset(loaded.motion_preset);
-    setLogoPosition(loaded.logo_position);
     setGlossary((loaded.glossary ?? []).join("\n"));
   }, []);
 
@@ -100,7 +80,6 @@ export default function BrandKitPage() {
         colors: { primary, secondary, accent },
         font_config: { family: font },
         motion_preset: preset,
-        logo_position: logoPosition,
         glossary: glossary
           .split("\n")
           .map((line) => line.trim())
@@ -192,45 +171,6 @@ export default function BrandKitPage() {
               </div>
 
               <div className="space-y-1.5">
-                <Label htmlFor="logo-position">{t("brandKit.logoPosition")}</Label>
-                <select
-                  id="logo-position"
-                  value={logoPosition}
-                  onChange={(event) => setLogoPosition(event.target.value)}
-                  className="h-10 w-full rounded-lg border border-line bg-surface px-3 text-sm text-ink"
-                >
-                  {LOGO_POSITIONS.map((value) => (
-                    <option key={value} value={value}>
-                      {value}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="space-y-2 rounded-xl border border-line/70 bg-elevated/40 p-3">
-                <div className="flex items-center justify-between gap-3">
-                  <Label>{t("brandKit.logoTitle")}</Label>
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    disabled={logoBusy || !kit}
-                    onClick={() => void generateLogo()}
-                  >
-                    {logoBusy ? <Loader2 size={13} className="animate-spin" /> : <Sparkles size={13} />}
-                    {t("brandKit.generateLogo")}
-                  </Button>
-                </div>
-                {logoPreview ? (
-                  <div className="flex items-center gap-3">
-                    <img src={logoPreview} alt="logo" className="h-14 w-14 rounded-lg bg-canvas" />
-                    <p className="text-xs text-muted">{t("brandKit.logoHint")}</p>
-                  </div>
-                ) : (
-                  <p className="text-xs text-muted">{t("brandKit.logoEmpty")}</p>
-                )}
-              </div>
-
-              <div className="space-y-1.5">
                 <Label htmlFor="glossary">{t("brandKit.glossary")}</Label>
                 <Textarea
                   id="glossary"
@@ -273,7 +213,6 @@ export default function BrandKitPage() {
               <li>primary: {primary}</li>
               <li>secondary: {secondary}</li>
               <li>accent: {accent}</li>
-              <li>{t("brandKit.logoPosition")}: {logoPosition}</li>
             </ul>
           </Card>
         </div>

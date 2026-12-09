@@ -1,10 +1,17 @@
-export type CalloutType = "title" | "quote" | "number" | "list" | "comparison";
+/**
+ * Плашки-образы без слов: субтитры уже показывают речь, плашка показывает смысл картинкой.
+ * number — эмодзи и число со счётчиком; emoji — 1–3 эмодзи; trend — график роста/падения;
+ * compare — было → стало (числа или эмодзи).
+ */
+export type CalloutType = "number" | "emoji" | "trend" | "compare";
 
 export interface Callout {
   type: CalloutType;
-  title: string;
-  /** Для number — само число, для list — пункты через перевод строки, для comparison — «A | B». */
-  body: string;
+  emoji: string;
+  value: string;
+  left: string;
+  right: string;
+  direction: "up" | "down";
   fromFrame: number;
   toFrame: number;
 }
@@ -30,7 +37,7 @@ export interface HookProps {
 }
 
 export type CaptionStyle = "pop" | "karaoke" | "fade";
-export type Highlight = "box" | "color";
+export type Highlight = "box" | "color" | "none";
 
 export interface OverlayStyle {
   accent: string;
@@ -44,6 +51,8 @@ export interface OverlayStyle {
   highlight: Highlight;
   /** Центр блока субтитров по вертикали, доля высоты. */
   captionY: number;
+  /** Центр плашек по вертикали: там, где нет лиц и субтитров. */
+  calloutY: number;
 }
 
 export interface OverlayProps {
@@ -59,8 +68,6 @@ export interface OverlayProps {
   /** Кадры склеек: на них субтитр и графика получают лёгкий «толчок». */
   cuts: number[];
   showProgress: boolean;
-  /** Логотип бренда как data URL: файл не нужно копировать в public/. */
-  logoDataUrl: string | null;
 }
 
 const w = (text: string, fromFrame: number, toFrame: number, emphasis = false) => ({
@@ -85,6 +92,7 @@ export const defaultOverlayProps: OverlayProps = {
     captionStyle: "pop",
     highlight: "box",
     captionY: 0.66,
+    calloutY: 0.22,
   },
   hook: { text: "Как мы запустили продукт за один день", fromFrame: 0, toFrame: 66 },
   captions: [
@@ -104,8 +112,10 @@ export const defaultOverlayProps: OverlayProps = {
       words: [w("и", 116, 122), w("вот", 122, 134), w("что", 134, 146), w("получилось", 146, 200, true)],
     },
   ],
-  callouts: [{ type: "number", title: "до запуска", body: "1 день", fromFrame: 80, toFrame: 150 }],
+  callouts: [
+    { type: "number", emoji: "📅", value: "1 дн", left: "", right: "", direction: "up", fromFrame: 70, toFrame: 140 },
+    { type: "trend", emoji: "🚀", value: "x3", left: "", right: "", direction: "up", fromFrame: 150, toFrame: 230 },
+  ],
   cuts: [58, 116],
   showProgress: true,
-  logoDataUrl: null,
 };

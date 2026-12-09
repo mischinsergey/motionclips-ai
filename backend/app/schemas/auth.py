@@ -17,6 +17,8 @@ class RegisterRequest(APIModel):
     password: Password
     display_name: Annotated[str | None, StringConstraints(max_length=120)] = None
     locale: Annotated[str, StringConstraints(max_length=8)] = "en"
+    #: Код пригласившего из ссылки /register?ref=КОД.
+    referral_code: Annotated[str | None, StringConstraints(max_length=32)] = None
 
 
 class LoginRequest(APIModel):
@@ -50,6 +52,13 @@ class RegisterResponse(APIModel):
     tokens: TokenPair
     # В dev-режиме вместо письма возвращаем токен подтверждения (см. §4.1).
     email_confirmation_token: str | None = Field(default=None)
+
+
+class ReferralOut(APIModel):
+    code: str
+    invited: int
+    credits_earned: int
+    bonus: int
 
 
 class MeOut(APIModel):

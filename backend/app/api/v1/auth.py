@@ -8,6 +8,7 @@ from app.api.deps import CurrentUser, SessionDep
 from app.schemas.auth import (
     LoginRequest,
     MeOut,
+    ReferralOut,
     RefreshRequest,
     RegisterRequest,
     RegisterResponse,
@@ -15,6 +16,7 @@ from app.schemas.auth import (
     UserOut,
 )
 from app.services import auth as auth_service
+from app.services import referrals
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -50,6 +52,18 @@ def me(user: CurrentUser, session: SessionDep) -> MeOut:
     return MeOut(
         user=UserOut.model_validate(user),
         workspace_ids=auth_service.list_workspace_ids(session, user),
+    )
+
+
+@router.get("/referral", response_model=ReferralOut, summary="Код и итоги «Пригласи друга»")
+def referral(user: CurrentUser, session: SessionDep) -> ReferralOut:
+    result = referrals.summary(session, user)
+    session.commit()
+    return ReferralOut(
+        code=result.code,
+        invited=result.invited,
+        credits_earned=result.credits_earned,
+        bonus=result.bonus,
     )
 
 

@@ -37,6 +37,36 @@ DEFAULT_PRESET = "30-45"
 DURATION_TOLERANCE = 0.2  # допуск на границы слов, не на смысл
 SNAP_TOLERANCE_MS = 1_500
 MAX_OVERLAP_RATIO = 0.5
+#: Ниже этой оценки кандидат не показывается: нужны только ключевые моменты.
+MIN_EDITORIAL_SCORE = 55
+#: Сколько баллов снимается за начало с середины мысли («и вот», «так что»).
+WEAK_OPENING_PENALTY = 12
+
+#: Служебные фрагменты, которые никогда не становятся клипом.
+_HOUSEKEEPING_RE = re.compile(
+    r"подпиш\w* на (канал|нас)|ставьте лайк|ставь лайк|колокольч|ссылк\w* в описани|промокод|"
+    r"спонсор|subscribe to|smash that|link in the description|sponsored by|"
+    r"this episode is brought",
+    re.IGNORECASE,
+)
+#: Начало с середины мысли: зритель не понимает, о чём речь.
+_WEAK_OPENING_RE = re.compile(
+    r"^(и|а|но|так|ну|вот|то есть|в общем|короче|кстати|поэтому|потому что|как я (уже )?говорил|"
+    r"всем привет|привет|добро пожаловать|с вами снова|welcome back|welcome to|hi everyone|"
+    r"and|but|so|um|uh|like|anyway|because|as i said)\b",
+    re.IGNORECASE,
+)
+
+
+def opening_penalty(text: str) -> int:
+    """Штраф за слабое начало: первые слова — связка или отсылка к сказанному раньше."""
+    return WEAK_OPENING_PENALTY if _WEAK_OPENING_RE.match(text.strip()) else 0
+
+
+def is_housekeeping(text: str) -> bool:
+    """Приветствия, призывы подписаться, реклама: такой клип никто не досмотрит."""
+    head = " ".join(text.split()[:40])
+    return bool(_HOUSEKEEPING_RE.search(head))
 
 _WORD_RE = re.compile(r"[\w'’\-]+", re.UNICODE)
 
@@ -159,7 +189,9 @@ def analyze_transcript(
     words = _ordered_words(transcript)
     accepted_bounds: list[tuple[int, int]] = []
 
-    for index, candidate in enumerate(parsed.candidates):
+    # Сильные кандидаты первыми: при перекрытии остаётся лучший.
+    ranked = sorted(parsed.candidates, key=lambda item: -item.editorial_score)
+    for index, candidate in enumerate(ranked):
         start_ms, end_ms = _snap(candidate.start_ms, candidate.end_ms, words)
         start_ms = max(0, start_ms)
         end_ms = min(end_ms, transcript.duration_ms or end_ms)
@@ -202,6 +234,26 @@ def analyze_transcript(
                 outcome.skipped.append({"reason": "invented_transcript", "title": candidate.title})
                 continue
 
+        if is_housekeeping(authoritative):
+            outcome.skipped.append({"reason": "housekeeping", "title": candidate.title})
+            continue
+
+        score = max(0, min(100, candidate.editorial_score))
+        penalty = opening_penalty(authoritative)
+        if penalty:
+            score -= penalty
+            warned.append(
+                {
+                    "code": "weak_opening",
+                    "message": "The clip starts mid-thought; consider moving the start.",
+                }
+            )
+        if score < MIN_EDITORIAL_SCORE:
+            outcome.skipped.append(
+                {"reason": "low_score", "title": candidate.title, "editorial_score": score}
+            )
+            continue
+
         if any(
             _overlap_ratio(start_ms, end_ms, other_start, other_end) > MAX_OVERLAP_RATIO
             for other_start, other_end in accepted_bounds
@@ -218,7 +270,7 @@ def analyze_transcript(
             hook=candidate.hook.strip()[:400],
             description=candidate.description.strip(),
             clip_type=candidate.clip_type,
-            editorial_score=max(0, min(100, candidate.editorial_score)),
+            editorial_score=score,
             explanation=candidate.score_explanation.strip(),
             transcript_snapshot=authoritative,
             speaker_ids=candidate.speaker_ids,

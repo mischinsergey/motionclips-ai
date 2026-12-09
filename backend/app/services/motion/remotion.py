@@ -1,9 +1,10 @@
 """Графический слой клипа через Remotion (ТЗ §7.5).
 
 Remotion рисует композицию в ProRes 4444 с альфа-каналом, FFmpeg накладывает её поверх
-смонтированного видео одним проходом. В слое: хук первых секунд, субтитры по словам с
-анимацией и ключевыми словами, плашки по смыслу (число, цитата, список, было/стало),
-прогресс-бар и логотип. Все времена — на шкале уже смонтированного клипа (после вырезки пауз).
+смонтированного видео одним проходом. В слое: субтитры по словам с анимацией и ключевыми
+словами, плашки-образы без слов (эмодзи, число, график, было → стало), прогресс-бар и, по
+желанию, заголовок-хук. Субтитры и плашки ставятся туда, где нет лиц (см. `layout.py`).
+Все времена — на шкале уже смонтированного клипа (после вырезки пауз).
 
 Если Node или проект `motion/` недоступны, слой не рендерится и пайплайн откатывается на
 ASS-субтитры и FFmpeg-оверлеи: рендер клипа не должен падать из-за графики.
@@ -11,7 +12,6 @@ ASS-субтитры и FFmpeg-оверлеи: рендер клипа не до
 
 from __future__ import annotations
 
-import base64
 import json
 import logging
 import shutil
@@ -24,6 +24,8 @@ from typing import Any
 from app.core.config import settings
 from app.services.motion.captions import CaptionLine, group_words, pick_keywords
 from app.services.motion.edit_plan import EditPlan
+from app.services.motion.layout import Layout
+from app.services.motion.look import CaptionLook
 from app.services.motion.presets import MotionPreset
 
 logger = logging.getLogger(__name__)
@@ -38,17 +40,25 @@ CALLOUT_SECONDS = 2.6
 
 @dataclass(frozen=True, slots=True)
 class CalloutSpec:
+    """Плашка-образ: эмодзи, число, график или сравнение. Без слов."""
+
     type: str
-    title: str
-    body: str
     from_frame: int
     to_frame: int
+    emoji: str = ""
+    value: str = ""
+    left: str = ""
+    right: str = ""
+    direction: str = "up"
 
     def as_props(self) -> dict[str, object]:
         return {
             "type": self.type,
-            "title": self.title,
-            "body": self.body,
+            "emoji": self.emoji,
+            "value": self.value,
+            "left": self.left,
+            "right": self.right,
+            "direction": self.direction,
             "fromFrame": self.from_frame,
             "toFrame": self.to_frame,
         }
@@ -65,7 +75,6 @@ class OverlayRequest:
     captions: list[dict[str, Any]] = field(default_factory=list)
     callouts: list[CalloutSpec] = field(default_factory=list)
     cuts: list[int] = field(default_factory=list)
-    logo_data_url: str | None = None
     show_progress: bool = True
 
     def as_props(self) -> dict[str, object]:
@@ -80,7 +89,6 @@ class OverlayRequest:
             "callouts": [callout.as_props() for callout in self.callouts],
             "cuts": self.cuts,
             "showProgress": self.show_progress,
-            "logoDataUrl": self.logo_data_url,
         }
 
 
@@ -88,12 +96,14 @@ def _frame(ms: int, fps: int) -> int:
     return int(round(ms / 1000 * fps))
 
 
-def style_props(preset: MotionPreset) -> dict[str, Any]:
+def style_props(
+    preset: MotionPreset, look: CaptionLook | None = None, layout: Layout | None = None
+) -> dict[str, Any]:
     """Стиль графики из пресета. Кегль всегда в системе 1080×1920: Remotion масштабирует сам."""
     from app.services.motion.presets import get_preset
 
     base = get_preset(preset.id)
-    return {
+    style: dict[str, Any] = {
         "accent": preset.accent_color,
         "primary": preset.primary_color,
         "font": preset.display_font,
@@ -103,7 +113,14 @@ def style_props(preset: MotionPreset) -> dict[str, Any]:
         "captionStyle": preset.caption_style,
         "highlight": preset.highlight,
         "captionY": preset.caption_y,
+        "calloutY": 0.2,
     }
+    if look is not None:
+        style = look.apply(style, preset)
+    if layout is not None:
+        style["captionY"] = layout.caption_y
+        style["calloutY"] = layout.callout_y
+    return style
 
 
 def caption_lines(
@@ -186,17 +203,28 @@ def callouts_from_moments(
         end = min(start + window, duration - 200)
         if end - start < 1200:
             continue
-        kind = moment["kind"]
-        text = moment["text"]
-        label = moment.get("label") or ""
-        if kind == "number":
-            spec = CalloutSpec("number", label, text[:24], _frame(start, fps), _frame(end, fps))
-        elif kind == "list":
-            spec = CalloutSpec("list", label, text, _frame(start, fps), _frame(end, fps))
-        elif kind == "comparison":
-            spec = CalloutSpec("comparison", "", text, _frame(start, fps), _frame(end, fps))
+        kind = moment.get("kind")
+        frames = (_frame(start, fps), _frame(end, fps))
+        emoji = str(moment.get("emoji") or "")
+        if kind == "number" and moment.get("value"):
+            spec = CalloutSpec("number", *frames, emoji=emoji, value=str(moment["value"]))
+        elif kind == "emoji" and emoji:
+            spec = CalloutSpec("emoji", *frames, emoji=emoji)
+        elif kind == "trend":
+            spec = CalloutSpec(
+                "trend",
+                *frames,
+                emoji=emoji,
+                value=str(moment.get("value") or ""),
+                direction="down" if moment.get("direction") == "down" else "up",
+            )
+        elif kind == "compare" and moment.get("from") and moment.get("to"):
+            spec = CalloutSpec(
+                "compare", *frames, emoji=emoji, left=str(moment["from"]), right=str(moment["to"])
+            )
         else:
-            spec = CalloutSpec("quote", "", text, _frame(start, fps), _frame(end, fps))
+            # Старые моменты со словами (цитаты, списки) больше не показываются.
+            continue
         callouts.append(spec)
         last_end = end
     return callouts
@@ -212,23 +240,25 @@ def build_request(
     clip_start_ms: int,
     hook_text: str = "",
     moments: list[dict[str, Any]] | None = None,
-    logo_data_url: str | None = None,
     captions: bool = True,
+    look: CaptionLook | None = None,
+    layout: Layout | None = None,
 ) -> OverlayRequest:
     """Собирает параметры графического слоя по плану монтажа."""
     duration_ms = max(1000, plan.duration_ms)
     duration_frames = max(30, _frame(duration_ms, fps))
     hook_clean = " ".join((hook_text or "").split())[:90]
 
+    look = look or CaptionLook()
     hook = None
     hook_end_ms = 0
-    if hook_clean:
+    if hook_clean and look.hook:
         hook_end_ms = min(int(HOOK_SECONDS * 1000), duration_ms // 3)
         hook = {"text": hook_clean, "fromFrame": 0, "toFrame": _frame(hook_end_ms, fps)}
 
     terms: set[str] = set()
     for moment in moments or []:
-        terms.update(str(moment.get("text", "")).split())
+        terms.update(str(moment.get("value", "")).split())
 
     lines = caption_lines(plan, preset, terms=terms) if captions else []
     return OverlayRequest(
@@ -236,18 +266,17 @@ def build_request(
         height=height,
         fps=fps,
         duration_frames=duration_frames,
-        style=style_props(preset),
+        style=style_props(preset, look, layout),
         hook=hook,
         captions=captions_props(lines, fps=fps, duration_ms=duration_ms),
         callouts=callouts_from_moments(
-            moments or [],
+            (moments or []) if look.callouts else [],
             plan=plan,
             clip_start_ms=clip_start_ms,
             fps=fps,
             not_before_ms=hook_end_ms,
         ),
         cuts=[_frame(ms, fps) for ms in plan.cut_points_ms()],
-        logo_data_url=logo_data_url,
     )
 
 
@@ -301,21 +330,6 @@ def render_overlay(request: OverlayRequest, work_dir: Path) -> Path | None:
     return destination
 
 
-def logo_data_url(path: Path) -> str | None:
-    """Логотип как data URL: Remotion не требует копировать файл в public/."""
-    try:
-        raw = path.read_bytes()
-    except OSError:
-        return None
-    suffix = path.suffix.lower().lstrip(".") or "png"
-    mime = (
-        "image/svg+xml"
-        if suffix == "svg"
-        else f"image/{'jpeg' if suffix in {'jpg', 'jpeg'} else suffix}"
-    )
-    return f"data:{mime};base64,{base64.b64encode(raw).decode('ascii')}"
-
-
 def temp_work_dir(prefix: str = "motion-") -> Path:
     return Path(tempfile.mkdtemp(prefix=prefix))
 
@@ -329,7 +343,6 @@ __all__ = [
     "callouts_from_moments",
     "caption_lines",
     "captions_props",
-    "logo_data_url",
     "node_binary",
     "render_overlay",
     "style_props",

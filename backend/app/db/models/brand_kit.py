@@ -17,6 +17,7 @@ class BrandKit(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         String(36), ForeignKey("workspaces.id", ondelete="CASCADE"), index=True, nullable=False
     )
     name: Mapped[str] = mapped_column(String(160), nullable=False)
+    # Логотип убран из продукта; колонки остаются в БД ради совместимости старых данных.
     logo_asset_id: Mapped[str | None] = mapped_column(String(36))
     colors_json: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
     font_config: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)

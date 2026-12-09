@@ -2,6 +2,7 @@ import type { TokenPair } from "./types";
 
 const TOKEN_KEY = "motionclips.tokens";
 const LOCALE_KEY = "motionclips.locale";
+const REFERRAL_KEY = "motionclips.ref";
 
 export function readTokens(): TokenPair | null {
   if (typeof window === "undefined") return null;
@@ -30,4 +31,23 @@ export function readLocale(): "en" | "ru" | null {
 export function writeLocale(locale: "en" | "ru"): void {
   if (typeof window === "undefined") return;
   window.localStorage.setItem(LOCALE_KEY, locale);
+}
+
+/** Код пригласившего из ссылки ?ref=: хранится до регистрации. */
+export function readReferral(): string | null {
+  if (typeof window === "undefined") return null;
+  return window.localStorage.getItem(REFERRAL_KEY);
+}
+
+export function writeReferral(code: string | null): void {
+  if (typeof window === "undefined") return;
+  if (code) window.localStorage.setItem(REFERRAL_KEY, code.slice(0, 32));
+  else window.localStorage.removeItem(REFERRAL_KEY);
+}
+
+/** Запоминает ?ref= из адресной строки, если он есть. */
+export function captureReferral(): void {
+  if (typeof window === "undefined") return;
+  const code = new URLSearchParams(window.location.search).get("ref");
+  if (code) writeReferral(code);
 }

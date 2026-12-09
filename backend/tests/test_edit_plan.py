@@ -14,6 +14,8 @@ from app.services.motion.edit_plan import (
     scale_zoom,
     zoom_expression,
 )
+from app.services.motion.layout import choose_layout, overlap, zoom_band
+from app.services.motion.look import CaptionLook
 from app.services.motion.moments import heuristic_moments
 from app.services.motion.presets import get_preset, scaled
 from app.services.motion.remotion import build_request, callouts_from_moments
@@ -206,8 +208,21 @@ def test_heuristic_moments_find_numbers_with_units():
         CaptionWord(1800, 2200, "месяца"),
     ]
     moments = heuristic_moments(words, duration_ms=3000)
-    assert moments and moments[0]["kind"] == "number"
-    assert moments[0]["text"].startswith("40")
+    # «выросли на 40%» — это рост: график вверх с числом, без слов.
+    assert moments and moments[0]["kind"] == "trend"
+    assert moments[0]["direction"] == "up"
+    assert moments[0]["value"] == "40%"
+
+
+def test_heuristic_moments_turn_units_into_symbols():
+    words = [
+        CaptionWord(0, 300, "вложили"),
+        CaptionWord(300, 600, "8"),
+        CaptionWord(600, 900, "тысяч"),
+        CaptionWord(900, 1200, "долларов"),
+    ]
+    moments = heuristic_moments(words, duration_ms=3000)
+    assert moments[0] == {"time_ms": 300, "kind": "number", "value": "8K", "emoji": "💰"}
 
 
 def test_overlay_request_follows_the_edited_timeline():
@@ -221,7 +236,8 @@ def test_overlay_request_follows_the_edited_timeline():
         fps=30,
         clip_start_ms=0,
         hook_text="Запуск за один день",
-        moments=[{"time_ms": 6200, "kind": "number", "text": "1 день", "label": "запуск"}],
+        moments=[{"time_ms": 1450, "kind": "number", "value": "1 дн", "emoji": "📅"}],
+        look=CaptionLook(hook=True),
     )
     props = request.as_props()
     assert props["durationInFrames"] == round(plan.duration_ms / 1000 * 30)
@@ -232,12 +248,73 @@ def test_overlay_request_follows_the_edited_timeline():
     assert [word["text"] for word in words][:3] == ["Мы", "запустили", "продукт"]
     assert all(word["fromFrame"] < props["durationInFrames"] for word in words)
     assert props["cuts"] == [round(ms / 1000 * 30) for ms in plan.cut_points_ms()]
+    assert props["callouts"][0]["type"] == "number"
+    assert props["callouts"][0]["value"] == "1 дн"
+
+
+def test_hook_is_off_by_default_and_look_overrides_the_preset():
+    plan = build_plan(SPEECH, clip_start_ms=0, clip_end_ms=8000)
+    preset = scaled(get_preset("bold_creator"), 960)
+    look = CaptionLook.from_json(
+        {"text_color": "#ffee00", "font": "serif", "size": "l", "highlight": "none", "x": 1}
+    )
+    request = build_request(
+        plan=plan,
+        preset=preset,
+        width=540,
+        height=960,
+        fps=30,
+        clip_start_ms=0,
+        hook_text="Запуск за один день",
+        look=look,
+        layout=choose_layout([(0.55, 0.85)]),
+    )
+    props = request.as_props()
+    assert props["hook"] is None
+    assert props["style"]["primary"] == "#FFEE00"
+    assert props["style"]["highlight"] == "none"
+    assert props["style"]["font"].startswith("Georgia")
+    assert props["style"]["fontSize"] > get_preset("bold_creator").font_size
+    # Лицо внизу кадра: субтитры уходят выше лица.
+    assert props["style"]["captionY"] + 0.065 < 0.55
+
+
+def test_look_merge_resets_a_field_with_an_empty_string():
+    look = CaptionLook.from_json({"text_color": "#FFFFFF", "position": "top"})
+    merged = look.merged({"text_color": "", "position": "bogus", "callouts": False})
+    assert merged.text_color is None
+    assert merged.position == "auto"
+    assert merged.callouts is False
+
+
+def test_layout_keeps_captions_off_stacked_faces():
+    # Сплит-скрин: одно лицо сверху, другое снизу. Свободна только середина.
+    layout = choose_layout([(0.08, 0.36), (0.6, 0.86)])
+    assert layout.caption_y == 0.5
+    assert overlap(layout.caption_y, 0.065, list(layout.faces)) < 0.01
+
+
+def test_layout_respects_manual_position_and_moves_callouts_away():
+    layout = choose_layout([(0.1, 0.4)], position="bottom")
+    assert layout.caption_y == 0.7
+    # Плашка не на лице и не на субтитрах.
+    assert not 0.06 <= layout.callout_y <= 0.44
+    assert abs(layout.callout_y - layout.caption_y) > 0.15
+
+
+def test_layout_without_faces_uses_the_preset_position():
+    assert choose_layout([], default_caption_y=0.66).caption_y == 0.66
+
+
+def test_zoom_band_grows_away_from_the_focus_point():
+    top, bottom = zoom_band((0.6, 0.8), zoom=1.25, focus_y=0.4)
+    assert top == 0.6 and bottom > 0.8
 
 
 def test_callout_in_a_cut_pause_moves_to_the_next_shot():
     plan = build_plan(SPEECH, clip_start_ms=0, clip_end_ms=8000)
     callouts = callouts_from_moments(
-        [{"time_ms": 4000, "kind": "phrase", "text": "главное", "label": ""}],
+        [{"time_ms": 4000, "kind": "emoji", "emoji": "🔥"}],
         plan=plan,
         clip_start_ms=0,
         fps=30,
