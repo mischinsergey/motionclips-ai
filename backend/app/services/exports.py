@@ -365,10 +365,11 @@ def export_queue(session: Session, project) -> list[dict]:
     for clip in clips:
         job = latest.get(clip.id)
         export = exports.get(clip.id)
-        if export is not None:
-            state = "ready"
-        elif job is not None and job.status in {"queued", "running"}:
+        # Новый рендер важнее старого файла: иначе «Перерендерить» не показывает прогресс.
+        if job is not None and job.status in {"queued", "running"}:
             state = "rendering"
+        elif export is not None:
+            state = "ready"
         elif job is not None and job.status == "failed":
             state = "failed"
         else:

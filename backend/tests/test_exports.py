@@ -186,3 +186,22 @@ def test_rejected_clip_leaves_the_export_queue(client, export_setup):
     )
     items = client.get(f"/api/v1/projects/{project['id']}/export-queue", headers=headers).json()
     assert items == []
+
+
+def test_rerender_shows_progress_over_existing_export(client, export_setup):
+    headers, _workspace, project, clip = export_setup
+    client.post(f"/api/v1/clip-candidates/{clip['id']}/render", headers=headers)
+    assert run_once() is True
+    ready = client.get(f"/api/v1/projects/{project['id']}/export-queue", headers=headers).json()
+    assert ready[0]["state"] == "ready"
+
+    # Повторный рендер: файл уже есть, но статус обязан стать «рендерится».
+    client.post(f"/api/v1/clip-candidates/{clip['id']}/render", headers=headers)
+    again = client.get(f"/api/v1/projects/{project['id']}/export-queue", headers=headers).json()
+    assert again[0]["state"] == "rendering"
+    assert again[0]["progress"] >= 0
+    assert again[0]["export_id"] == ready[0]["export_id"]
+
+    assert run_once() is True
+    done = client.get(f"/api/v1/projects/{project['id']}/export-queue", headers=headers).json()
+    assert done[0]["state"] == "ready"
